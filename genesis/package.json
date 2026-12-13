@@ -1,7 +1,0 @@
-{
-  "name": "m3tering-fork-witness",
-  "private": true,
-  "dependencies": {
-    "ethers": "6.16.0"
-  }
-}

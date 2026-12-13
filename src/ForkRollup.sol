@@ -9,7 +9,7 @@ contract ForkRollup is Rollup {
     error InvalidForkBlock();
     event Forked(address indexed parent, uint256 indexed blockNumber, bytes32 indexed blockHash);
 
-    // Derived from the locked SP1 program in genesis/.
+    // Derived from the locked SP1 program in M3tering/Prover (genesis/).
     bytes32 private constant GENESIS_VKEY = 0x00c6240dbacc3ac6c03ac2c2d56e5e2f888ec540c0811417d433445926a1582b;
     address private constant HISTORY = 0x0000F90827F1C53a10cb7A02335B175320002935;
 

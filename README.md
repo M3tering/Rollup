@@ -101,32 +101,7 @@ Choose a parent whose transition rules you trust, with this repository’s stora
 
 The dedicated SP1 genesis program authenticates the parent’s account against the block header and reconstructs its entire storage trie offchain. Matching the account’s storage root establishes completeness, including zero gaps in the words array. Only nonzero words are exported, in ascending slot order. Array length is authenticated separately, preserving even trailing zeros. The four public values are ABI-encoded as `(address parent, bytes32 blockHash, uint256 length, bytes32 recordsHash)`. The contract derives the block hash and hashes the supplied records itself. Multiple independent children may use the same genesis proof. Later meter-action proofs remain bound to their destination contract.
 
-From the repository root, with Node.js, Rust, Foundry and the SP1 v6.3.1 toolchain installed:
-
-```sh
-export RPC_URL=...   # RPC with historical eth_getProof and eth_getStorageAt
-export PARENT=...    # parent Rollup on this chain
-npm ci --prefix genesis
-node genesis/snapshot.cjs "$PARENT" finalized meter-ids.json snapshot
-cargo run --locked --manifest-path genesis/Cargo.toml --example check -- snapshot/witness.rlp
-./genesis/build-guest
-SP1_PROVER=light cargo prove vkey --elf genesis/release/genesis.elf
-cargo run --release --locked --manifest-path genesis/prover/Cargo.toml -- \
-  genesis/release/genesis.elf snapshot
-```
-
-Supply `meter-ids.json` as a JSON array of numeric IDs. Include every ID with a registered parent key and at least one ID per nonzero parent word, including words whose owners revoked their keys. Replaying `StateCommitted` and `KeyChanged` from parent deployment is one way to find candidates. Extra IDs are harmless. Omitting occupied storage fails the root check. Compare the native check output to `publicValues` in `snapshot/snapshot.json` and the ELF verification key to `GENESIS_VKEY` in `src/ForkRollup.sol`. Generate the Groth16 proof on a proving machine with Docker available to the default SP1 Groth16 backend; the meter-action prover can continue operating independently.
-
-Dry-run the deployment below with your Foundry account. Add `--broadcast` when you intend to deploy. Check gas and the chain’s initcode size limit using the actual proof and records. All occupied words must fit in one creation transaction. A larger state requires a different import design.
-
-```sh
-forge create src/ForkRollup.sol:ForkRollup --rpc-url "$RPC_URL" --account "$ACCOUNT" \
-  --constructor-args "$(jq -r .parent snapshot/snapshot.json)" \
-  "$(jq -r .blockNumber snapshot/snapshot.json)" "$(jq -r .length snapshot/snapshot.json)" \
-  "$(jq -r .records snapshot/snapshot.json)" "$(cat snapshot/proof.hex)"
-```
-
-Failed verification reverts deployment. A successful child emits `Forked(parent, blockNumber, blockHash)` and the usual `StateCommitted(records)` in its creation receipt. Indexers can process genesis and subsequent updates with the same record decoder. To reproduce the native proof-input check without an RPC, run the checker on `genesis/tests/fixtures/sepolia-12327720.rlp` and compare against `test/fixtures/fork-genesis.json`.
+Use the companion Prover’s `./node fork` command to collect state, generate the genesis proof and deploy a child. The signed transaction contains the parent address, block number, logical word count, sparse records and Groth16 proof. All nonzero words must fit in one creation transaction. A successful deployment emits `Forked(parent, blockNumber, blockHash)` and `StateCommitted(records)`. [Prover CLI and deployment guide](https://github.com/M3tering/Prover/blob/propter-polar-bear/README.md#forking-a-rollup)
 
 ## Gas and batch size
 
