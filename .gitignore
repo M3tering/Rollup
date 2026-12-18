@@ -26,3 +26,8 @@ artifacts/
 
 # foundry
 dependencies/
+
+# Local Rust builds
+target/
+/genesis/node_modules/
+/genesis/release/

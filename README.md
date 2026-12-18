@@ -93,6 +93,16 @@ The Sepolia deployment is `0x9a9ED9b9A9BEC10d1B5E41b1873E78d19501D5Fa`; its tran
 
 Derive the program key from the exact companion guest ELF. The key/admin fields follow `words` and `publicKey`, preserving their storage slots 0 and 1. No historical state or old queue is imported into the fresh deployment.
 
+## Deploying a fork at a historical block
+
+Deploy `Rollup` for an empty genesis. Deploy `ForkRollup` to continue the meter accounts and nonces of a specific parent on the same chain. All callable functions are inherited from `Rollup`. Only the constructor differs. Each meter continues at its imported nonce plus one once its NFT owner registers a key on the child. Both key mappings start empty. The child uses the transition program key compiled into the base contract, even if a Sepolia parent subsequently changed its key. The parent stays live. Applications can opt in by changing their configured address or ENS record.
+
+Choose a parent whose transition rules you trust, with this repository’s storage layout, and a recent **finalized** block. The genesis proof authenticates the specified parent’s state. Selecting the parent address determines which history you inherit. The constructor authenticates the block hash with `BLOCKHASH` or the [EIP-2935 history contract](https://eips.ethereum.org/EIPS/eip-2935). Deployment must be included while the block hash is available (up to 8,191 ancestor blocks on chains with populated EIP-2935 history). The constructor checks canonical ancestry at deployment. Choosing a finalized block is the operator’s responsibility. The fork follows the historical snapshot even if the parent advances while proving.
+
+The dedicated SP1 genesis program authenticates the parent’s account against the block header and reconstructs its entire storage trie offchain. Matching the account’s storage root establishes completeness, including zero gaps in the words array. Only nonzero words are exported, in ascending slot order. Array length is authenticated separately, preserving even trailing zeros. The four public values are ABI-encoded as `(address parent, bytes32 blockHash, uint256 length, bytes32 recordsHash)`. The contract derives the block hash and hashes the supplied records itself. Multiple independent children may use the same genesis proof. Later meter-action proofs remain bound to their destination contract.
+
+Use the companion Prover’s `./node fork` command to collect state, generate the genesis proof and deploy a child. The signed transaction contains the parent address, block number, logical word count, sparse records and Groth16 proof. All nonzero words must fit in one creation transaction. A successful deployment emits `Forked(parent, blockNumber, blockHash)` and `StateCommitted(records)`. [Prover CLI and deployment guide](https://github.com/M3tering/Prover/blob/propter-polar-bear/README.md#forking-a-rollup)
+
 ## Gas and batch size
 
 A K-slot payload uses `36*K` bytes before the ABI envelope and proof. At 512 slots this is 18,432 bytes, 512 bytes more than three-byte slot IDs. For slots below 2^24 the additional index byte is zero, adding 4 intrinsic calldata gas per slot and approximately 8 log-data gas per slot, plus modest transcript/memory overhead. Higher slot IDs can add 16 rather than 4 calldata gas for that byte.
