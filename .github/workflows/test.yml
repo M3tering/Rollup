@@ -38,3 +38,9 @@ jobs:
 
       - name: Run behavioral, fuzz, and invariant tests
         run: forge test -vvv --gas-report
+
+      - name: Export tested fork artifact for Prover packaging
+        uses: actions/upload-artifact@v4
+        with:
+          name: fork-rollup
+          path: out/ForkRollup.sol/ForkRollup.json

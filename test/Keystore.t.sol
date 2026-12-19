@@ -49,8 +49,8 @@ contract KeystoreTest is Test {
         vm.expectRevert(IRollup.KeyNotFound.selector);
         r.m3terId(first);
         assertEq(r.m3terId(second), 7);
+        vm.expectRevert(IRollup.KeyAlreadyRegistered.selector);
         r.setPublicKey(0, first);
-        assertEq(r.m3terId(first), 0);
         r.setPublicKey(7, bytes32(0));
         r.setPublicKey(7, bytes32(0));
         assertEq(r.publicKey(7), bytes32(0));
@@ -58,8 +58,10 @@ contract KeystoreTest is Test {
         r.m3terId(second);
         vm.expectRevert(IRollup.KeyNotFound.selector);
         r.m3terId(bytes32(0));
+        vm.expectRevert(IRollup.KeyAlreadyRegistered.selector);
         r.setPublicKey(8, second);
-        assertEq(r.m3terId(second), 8);
+        r.setPublicKey(7, second);
+        assertEq(r.m3terId(second), 7);
     }
 
     function testTransferRetainsKeyAndOnlyNewOwnerCanRotate() public {
@@ -103,6 +105,7 @@ contract KeystoreHandler is Test {
     Rollup public r;
     bytes32[8] public keys;
     uint64[9] public ownersPlusOne;
+    uint64[9] public bindings;
 
     constructor(Rollup target) {
         r = target;
@@ -112,7 +115,7 @@ contract KeystoreHandler is Test {
         uint64 id = rawId % 8;
         uint256 keyNumber = rawKey % 9;
         bytes32 key = bytes32(keyNumber);
-        if (keyNumber != 0 && ownersPlusOne[keyNumber] != 0 && ownersPlusOne[keyNumber] != id + 1) {
+        if (keyNumber != 0 && bindings[keyNumber] != 0 && bindings[keyNumber] != id + 1) {
             vm.expectRevert(IRollup.KeyAlreadyRegistered.selector);
             r.setPublicKey(id, key);
             return;
@@ -120,7 +123,10 @@ contract KeystoreHandler is Test {
         r.setPublicKey(id, key);
         if (keys[id] != bytes32(0)) ownersPlusOne[uint256(keys[id])] = 0;
         keys[id] = key;
-        if (keyNumber != 0) ownersPlusOne[keyNumber] = id + 1;
+        if (keyNumber != 0) {
+            ownersPlusOne[keyNumber] = id + 1;
+            bindings[keyNumber] = id + 1;
+        }
     }
 }
 

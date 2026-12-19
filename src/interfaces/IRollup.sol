@@ -8,6 +8,7 @@ interface IM3ter {
 interface IRollup {
     error InvalidEncoding();
     error InvalidUpdate();
+    error InvalidSignature();
     error Unauthorized();
     error KeyAlreadyRegistered();
     error KeyNotFound();
@@ -16,13 +17,14 @@ interface IRollup {
     event ProgramVKeyChanged(bytes32 previousVKey, bytes32 newVKey);
 
     function commitState(bytes calldata updates, bytes calldata proof) external;
+    function submitReading(uint64 id, bytes calldata message, bytes32 r, bytes32 s) external;
     function setPublicKey(uint64 id, bytes32 key) external;
     function setProgramVKey(bytes32 newVKey) external;
 
+    function FORMAT() external view returns (uint8);
     function words(uint256 slot) external view returns (uint256);
     function wordCount() external view returns (uint256);
     function publicKey(uint64 id) external view returns (bytes32);
     function m3terId(bytes32 key) external view returns (uint64);
-    function account(uint64 id) external view returns (uint40);
-    function nonce(uint64 id) external view returns (uint24);
+    function account(uint64 id) external view returns (uint64);
 }

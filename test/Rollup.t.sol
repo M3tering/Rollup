@@ -34,7 +34,7 @@ contract RollupTest is Test {
     Rollup r;
 
     function setUp() public {
-        r = new Rollup();
+        r = Rollup(deployCode("Rollup.sol:Rollup"));
         vm.etch(address(r.VERIFIER()), address(new TestVerifier()).code);
         vm.etch(r.M3ter(), address(new TestM3ter()).code);
         TestM3ter(r.M3ter()).setOwner(address(this));
@@ -91,7 +91,7 @@ contract RollupTest is Test {
 
     function testOwnerAuthorityAndFullKeyPersistence() public {
         r.setPublicKey(0, bytes32(uint256(123)));
-        commit(0, uint256(1) << 40);
+        commit(0, uint256(1));
         assertEq(r.publicKey(0), bytes32(uint256(123)));
         TestM3ter(r.M3ter()).setOwner(address(99));
         vm.expectRevert(IRollup.Unauthorized.selector);
@@ -102,7 +102,7 @@ contract RollupTest is Test {
     }
 
     function testUsedKeyRotationRevertsAllWritesAndLength() public {
-        bytes memory updates = abi.encodePacked(uint32(0), uint256(1) << 40, uint32(100), uint256(1) << 40);
+        bytes memory updates = abi.encodePacked(uint32(0), uint256(1), uint32(100), uint256(1));
         bytes memory proof = proofFor(updates);
         r.setPublicKey(0, bytes32(uint256(1)));
         vm.expectRevert("statement mismatch");
@@ -113,20 +113,20 @@ contract RollupTest is Test {
     }
 
     function testUnusedKeyRotationAndDisjointCommitDoNotInvalidateProof() public {
-        bytes memory updates = abi.encodePacked(uint32(0), uint256(1) << 40);
+        bytes memory updates = abi.encodePacked(uint32(0), uint256(1));
         bytes memory proof = proofFor(updates);
         r.setPublicKey(1, bytes32(uint256(10)));
-        commit(1, uint256(1) << 40);
+        commit(1, uint256(1));
         vm.roll(100000); // No anchor expiry.
         r.commitState(updates, proof);
-        assertEq(r.nonce(0), 1);
-        assertEq(r.nonce(4), 1);
+        assertEq(r.account(0), 1);
+        assertEq(r.account(4), 1);
     }
 
     function testReplayAndStaleOldWordRejected() public {
-        bytes memory updates = abi.encodePacked(uint32(0), uint256(2) << 40);
+        bytes memory updates = abi.encodePacked(uint32(0), uint256(2));
         bytes memory proof = proofFor(updates);
-        commit(0, uint256(1) << 40);
+        commit(0, uint256(1));
         vm.expectRevert("statement mismatch");
         r.commitState(updates, proof);
         r.commitState(updates, proofFor(updates));
@@ -135,12 +135,12 @@ contract RollupTest is Test {
     }
 
     function testChainAndDeploymentBound() public {
-        bytes memory updates = abi.encodePacked(uint32(0), uint256(1) << 40);
+        bytes memory updates = abi.encodePacked(uint32(0), uint256(1));
         bytes memory proof = proofFor(updates);
         vm.chainId(block.chainid + 1);
         vm.expectRevert("statement mismatch");
         r.commitState(updates, proof);
-        Rollup other = new Rollup();
+        Rollup other = Rollup(deployCode("Rollup.sol:Rollup"));
         proof = proofFor(updates);
         vm.expectRevert("statement mismatch");
         other.commitState(updates, proof);
@@ -149,7 +149,7 @@ contract RollupTest is Test {
     function testVerifierCannotMutateAndFailureRollsBack() public {
         vm.etch(address(r.VERIFIER()), address(new MutatingVerifier()).code);
         vm.expectRevert();
-        r.commitState{gas: 500000}(abi.encodePacked(uint32(10), uint256(1) << 40), "");
+        r.commitState{gas: 500000}(abi.encodePacked(uint32(10), uint256(1)), "");
         assertEq(r.wordCount(), 0);
         assertEq(r.account(40), 0);
     }
@@ -157,7 +157,7 @@ contract RollupTest is Test {
     function testMissingVerifierFailsClosed() public {
         vm.etch(address(r.VERIFIER()), hex"");
         vm.expectRevert();
-        r.commitState{gas: 500000}(abi.encodePacked(uint32(10), uint256(1) << 40), "");
+        r.commitState{gas: 500000}(abi.encodePacked(uint32(10), uint256(1)), "");
         assertEq(r.wordCount(), 0);
     }
 
@@ -187,7 +187,7 @@ contract RollupTest is Test {
     }
 
     function testEventContainsExactCalldataUpdates() public {
-        bytes memory updates = abi.encodePacked(uint32(0), uint256(1) << 40, uint32(8), uint256(2) << 40);
+        bytes memory updates = abi.encodePacked(uint32(0), uint256(1), uint32(8), uint256(2));
         bytes memory proof = proofFor(updates);
         vm.recordLogs();
         r.commitState(updates, proof);
@@ -197,21 +197,20 @@ contract RollupTest is Test {
         assertEq(abi.decode(logs[0].data, (bytes)), updates);
     }
 
-    function testFuzzPacking(uint40 accountValue, uint24 nonceValue, uint8 rawLane) public {
+    function testFuzzPacking(uint64 accountValue, uint8 rawLane) public {
         uint64 lane = rawLane % 4;
-        uint256 pair = uint256(accountValue) | (uint256(nonceValue) << 40);
+        uint256 pair = uint256(accountValue);
         vm.assume(pair != 0);
         commit(0, pair << (64 * lane));
         assertEq(r.account(lane), accountValue);
-        assertEq(r.nonce(lane), nonceValue);
         assertEq(r.account((lane + 1) % 4), 0);
     }
 
     function testFourByteSlotAboveOldBoundary() public {
         uint32 slot = 0x01020304;
-        commit(slot, uint256(1) << 40);
-        assertEq(r.words(slot), uint256(1) << 40);
-        assertEq(r.nonce(uint64(slot) * 4), 1);
+        commit(slot, uint256(1));
+        assertEq(r.words(slot), uint256(1));
+        assertEq(r.account(uint64(slot) * 4), 1);
         assertEq(r.wordCount(), uint256(slot) + 1);
         vm.expectRevert(IRollup.InvalidEncoding.selector);
         r.commitState(abi.encodePacked(uint24(1), uint256(1)), "");
@@ -231,7 +230,7 @@ contract RollupTest is Test {
         }
         Rollup(target)
             .commitState(vm.parseJsonBytes(f, ".payload"), abi.encodePacked(vm.parseJsonBytes32(f, ".commitment")));
-        assertEq(Rollup(target).account(0), 41);
-        assertEq(Rollup(target).nonce(4), 1);
+        assertEq(Rollup(target).account(0), 25600);
+        assertEq(Rollup(target).account(4), 600);
     }
 }

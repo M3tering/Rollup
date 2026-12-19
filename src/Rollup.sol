@@ -3,15 +3,18 @@ pragma solidity ^0.8.37;
 import {IRollup, IM3ter} from "./interfaces/IRollup.sol";
 import {ISP1Verifier} from "./interfaces/ISP1Verifier.sol";
 
-/// @notice Four uint40 Wh accounts / uint24 nonces per word; full owner-controlled keys.
+import {Ed25519} from "./vendor/ed25519/Ed25519.sol";
+
+/// @notice Four cumulative uint64 mWh registers per word. Lane zero is least significant.
 contract Rollup is IRollup {
     uint256[] public words;
     mapping(uint64 => bytes32) public publicKey;
     ISP1Verifier public constant VERIFIER = ISP1Verifier(0x397A5f7f3dBd538f23DE225B51f532c34448dA9B);
     // Sepolia testing only. Rebuild/re-derive this key when changing the guest.
-    bytes32 public SP1_PROGRAM_VKEY = 0x00d7ccad99253ce7ee8b85917c04d23c3685645613492931c9ad82efecefe06d;
+    bytes32 public SP1_PROGRAM_VKEY = 0x00519c7f493f07e9226f4a51a9763993f855541ed525f05d01f25b629a8f0d82;
     address public immutable VKEY_ADMIN = msg.sender;
     address public constant M3ter = 0x2c0008b6ea87802fc729A8f34B534F9D90d7Ac53;
+    uint8 public constant FORMAT = 0;
     uint256 public constant MAX_SLOT = type(uint32).max;
     // ID + 1 distinguishes meter 0 from an unregistered key; zero keys are never indexed.
     mapping(bytes32 => uint64) private _m3terIdPlusOne;
@@ -61,16 +64,37 @@ contract Rollup is IRollup {
         emit StateCommitted(updates);
     }
 
+    /// @notice Any relayer can submit the signed format and register without an SP1 proof.
+    function submitReading(uint64 id, bytes calldata message, bytes32 r, bytes32 s) external {
+        if (message.length != 9 || uint8(message[0]) != FORMAT) revert InvalidEncoding();
+        bytes32 key = publicKey[id];
+        if (key == 0) revert KeyNotFound();
+        uint64 total = uint64(bytes8(message[1:]));
+        uint256 slot = id / 4;
+        uint256 shift = 64 * (id % 4);
+        uint256 old = slot < words.length ? words[slot] : 0;
+        if (total <= uint64(old >> shift)) revert InvalidUpdate();
+        if (!_validEncoding(key) || !_validEncoding(r) || !Ed25519.verify(key, r, s, message)) {
+            revert InvalidSignature();
+        }
+        uint256 updated = (old & ~(uint256(type(uint64).max) << shift)) | (uint256(total) << shift);
+        if (slot >= words.length) {
+            assembly ("memory-safe") { sstore(words.slot, add(slot, 1)) }
+        }
+        words[slot] = updated;
+        emit StateCommitted(abi.encodePacked(uint32(slot), updated));
+    }
+
     function setPublicKey(uint64 id, bytes32 key) external {
         if (id / 4 > MAX_SLOT) revert InvalidUpdate();
         if (IM3ter(M3ter).ownerOf(id) != msg.sender) revert Unauthorized();
         bytes32 previousKey = publicKey[id];
         if (key != previousKey) {
             if (key != bytes32(0)) {
-                if (_m3terIdPlusOne[key] != 0) revert KeyAlreadyRegistered();
+                if (_m3terIdPlusOne[key] != 0 && _m3terIdPlusOne[key] != id + 1) revert KeyAlreadyRegistered();
                 _m3terIdPlusOne[key] = id + 1;
             }
-            if (previousKey != bytes32(0)) delete _m3terIdPlusOne[previousKey];
+            // Never reassign a signing identity. The meter ID is outside the signed bytes.
             publicKey[id] = key;
         }
         emit KeyChanged(id, key);
@@ -92,21 +116,13 @@ contract Rollup is IRollup {
     /// @notice Look up the meter using a currently registered, nonzero public key.
     function m3terId(bytes32 key) external view returns (uint64) {
         uint64 encoded = _m3terIdPlusOne[key];
-        if (encoded == 0) revert KeyNotFound();
+        if (encoded == 0 || publicKey[encoded - 1] != key) revert KeyNotFound();
         return encoded - 1;
     }
 
-    function account(uint64 id) external view returns (uint40) {
-        return uint40(_pair(id));
-    }
-
-    function nonce(uint64 id) external view returns (uint24) {
-        return uint24(_pair(id) >> 40);
-    }
-
-    function _pair(uint64 id) private view returns (uint256) {
+    function account(uint64 id) external view returns (uint64) {
         uint256 slot = id / 4;
-        return slot < words.length ? words[slot] >> (64 * (id % 4)) : 0;
+        return slot < words.length ? uint64(words[slot] >> (64 * (id % 4))) : 0;
     }
 
     function _keysHash(uint256 slot, uint256 changed) private view returns (bytes32 hash) {
@@ -138,5 +154,16 @@ contract Rollup is IRollup {
             }
             hash := keccak256(buffer, 128)
         }
+    }
+
+    /// @dev Canonical compressed y and small-order exclusions for both A and R.
+    /// The sign bit is in the last byte. The verifier checks the curve equation and S.
+    function _validEncoding(bytes32 point) private pure returns (bool) {
+        bytes32 y = point & ~bytes32(uint256(0x80));
+        // y is little-endian. p-1 and larger have all remaining 247 bits set.
+        if (uint8(y[0]) >= 0xec && uint248(uint256(y)) == type(uint248).max - 0x80) return false;
+        return y != 0 && y != bytes32(bytes1(0x01))
+            && y != 0x26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05
+            && y != 0xc7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a;
     }
 }

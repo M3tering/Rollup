@@ -34,3 +34,6 @@ remappings_location = "config"
 
 [dependencies]
 forge-std = "1.16.2"
+
+[fmt]
+ignore = ["src/vendor/**"]

@@ -20,14 +20,37 @@ contract ForkRollupTest is Test {
     bytes32 constant BLOCK_HASH = keccak256("parent snapshot");
     bytes32 constant GENESIS_KEY = 0x00c6240dbacc3ac6c03ac2c2d56e5e2f888ec540c0811417d433445926a1582b;
     uint256 constant BLOCK_NUMBER = 300;
-    uint256 constant WORD = (uint256(21) << 40) | 12345;
+    uint256 constant WORD = 12345;
     Rollup config;
 
     function setUp() public {
-        config = new Rollup();
+        config = Rollup(deployCode("Rollup.sol:Rollup"));
+        vm.etch(PARENT, address(config).code);
+        vm.etch(address(0x5a), address(config).code);
         vm.etch(address(config.VERIFIER()), address(new ForkTestVerifier()).code);
         vm.roll(BLOCK_NUMBER + 5);
         vm.setBlockhash(BLOCK_NUMBER, BLOCK_HASH);
+    }
+
+    function deployChild(address parent, uint256 height, uint256 length, bytes memory records, bytes memory proof)
+        external
+        returns (ForkRollup child)
+    {
+        bytes memory init =
+            bytes.concat(vm.getCode("ForkRollup.sol:ForkRollup"), abi.encode(parent, height, length, records, proof));
+        assembly {
+            child := create(0, add(init, 32), mload(init))
+            if iszero(child) {
+                returndatacopy(0, 0, returndatasize())
+                revert(0, returndatasize())
+            }
+        }
+    }
+
+    function testRejectPreRegisterParent() public {
+        vm.etch(PARENT, hex"");
+        vm.expectRevert();
+        this.deployChild(PARENT, BLOCK_NUMBER, 0, "", "");
     }
 
     function proofFor(address parent, bytes32 hash, uint256 length, bytes memory records)
@@ -41,13 +64,12 @@ contract ForkRollupTest is Test {
     function testForkHasSparseHistoricalStateAndUsesInheritedTransitions() public {
         bytes memory records = abi.encodePacked(uint32(2), WORD, uint32(9), uint256(42));
         bytes memory proof = proofFor(PARENT, BLOCK_HASH, 12, records);
-        ForkRollup child = new ForkRollup(PARENT, BLOCK_NUMBER, 12, records, proof);
+        ForkRollup child = this.deployChild(PARENT, BLOCK_NUMBER, 12, records, proof);
         assertEq(child.wordCount(), 12);
         assertEq(child.words(0), 0);
         assertEq(child.words(9), 42);
         assertEq(child.words(11), 0);
         assertEq(child.account(8), 12345);
-        assertEq(child.nonce(8), 21);
         assertEq(child.publicKey(8), bytes32(0));
 
         vm.etch(child.M3ter(), address(new TestM3ter()).code);
@@ -55,14 +77,13 @@ contract ForkRollupTest is Test {
         bytes32 key = keccak256("meter key");
         child.setPublicKey(8, key);
         assertEq(child.m3terId(key), 8);
-        uint256 next = WORD + (uint256(1) << 40) + 10;
+        uint256 next = WORD + 10;
         bytes32[4] memory keys;
         keys[0] = key;
         bytes32 digest = keccak256(
             abi.encodePacked(block.chainid, address(child), uint32(2), WORD, next, keccak256(abi.encode(keys)))
         );
         child.commitState(abi.encodePacked(uint32(2), next), abi.encode(child.SP1_PROGRAM_VKEY(), abi.encode(digest)));
-        assertEq(child.nonce(8), 22);
         assertEq(child.account(8), 12355);
     }
 
@@ -72,7 +93,9 @@ contract ForkRollupTest is Test {
         vm.roll(height + 1);
         vm.setBlockhash(height, vm.parseJsonBytes32(fixture, ".blockHash"));
         bytes memory records = vm.parseJsonBytes(fixture, ".records");
-        ForkRollup child = new ForkRollup(
+        // This historical fixture tests byte preservation only. Its original parent predates format 0.
+        vm.etch(vm.parseJsonAddress(fixture, ".parent"), address(config).code);
+        ForkRollup child = this.deployChild(
             vm.parseJsonAddress(fixture, ".parent"),
             height,
             vm.parseJsonUint(fixture, ".length"),
@@ -81,8 +104,7 @@ contract ForkRollupTest is Test {
         );
         assertEq(child.wordCount(), 9);
         assertEq(child.words(0), 0);
-        assertEq(child.account(32), 0x429aa);
-        assertEq(child.nonce(32), 0x221f);
+        assertEq(child.account(32), (uint64(0x221f) << 40) | 0x429aa);
         assertEq(child.publicKey(32), 0);
     }
 
@@ -90,25 +112,25 @@ contract ForkRollupTest is Test {
         bytes memory records = abi.encodePacked(uint32(2), WORD);
         bytes memory proof = proofFor(PARENT, BLOCK_HASH, 3, records);
         vm.expectRevert("invalid proof");
-        new ForkRollup(address(0x5), BLOCK_NUMBER, 3, records, proof);
+        this.deployChild(address(0x5a), BLOCK_NUMBER, 3, records, proof);
         vm.expectRevert("invalid proof");
-        new ForkRollup(PARENT, BLOCK_NUMBER, 4, records, proof);
+        this.deployChild(PARENT, BLOCK_NUMBER, 4, records, proof);
         vm.expectRevert("invalid proof");
-        new ForkRollup(PARENT, BLOCK_NUMBER, 3, "", proof);
+        this.deployChild(PARENT, BLOCK_NUMBER, 3, "", proof);
         vm.expectRevert("invalid proof");
-        new ForkRollup(PARENT, BLOCK_NUMBER, 3, abi.encodePacked(uint32(2), WORD + 1), proof);
+        this.deployChild(PARENT, BLOCK_NUMBER, 3, abi.encodePacked(uint32(2), WORD + 1), proof);
         vm.setBlockhash(BLOCK_NUMBER, bytes32(uint256(1)));
         vm.expectRevert("invalid proof");
-        new ForkRollup(PARENT, BLOCK_NUMBER, 3, records, proof);
+        this.deployChild(PARENT, BLOCK_NUMBER, 3, records, proof);
     }
 
     function testHistoryWindowAndEmptyGenesis() public {
         vm.roll(BLOCK_NUMBER + 500);
         bytes memory proof = proofFor(PARENT, BLOCK_HASH, 0, "");
         vm.expectRevert(ForkRollup.InvalidForkBlock.selector);
-        new ForkRollup(PARENT, BLOCK_NUMBER, 0, "", proof);
+        this.deployChild(PARENT, BLOCK_NUMBER, 0, "", proof);
         vm.mockCall(HISTORY, abi.encode(BLOCK_NUMBER), abi.encode(BLOCK_HASH));
-        ForkRollup child = new ForkRollup(PARENT, BLOCK_NUMBER, 0, "", proof);
+        ForkRollup child = this.deployChild(PARENT, BLOCK_NUMBER, 0, "", proof);
         assertEq(child.wordCount(), 0);
     }
 }
