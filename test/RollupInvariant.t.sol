@@ -15,17 +15,16 @@ contract RollupHandler is Test {
         r = target;
     }
 
-    function update(uint8 rawMeter, uint16 mwh) external {
+    function update(uint8 rawMeter, uint64 mwh) external {
         uint64 id = rawMeter % 32;
         uint64 slot = id / 4;
-        uint256 old = (slot < r.wordCount() ? r.words(slot) : 0);
         uint256 shift = 64 * (id % 4);
-        uint64 total = accounts[id] + uint64(mwh) + 1;
-        uint256 value = (old & ~(uint256(type(uint64).max) << shift)) | (uint256(total) << shift);
+        uint64 total = mwh == 0 ? 1 : mwh;
+        uint256 value = uint256(total) << shift;
         bytes32 keyHash = keccak256(abi.encode(bytes32(0), bytes32(0), bytes32(0), bytes32(0)));
-        bytes32 commitment = keccak256(abi.encodePacked(block.chainid, address(r), uint32(slot), old, value, keyHash));
+        bytes32 commitment = keccak256(abi.encodePacked(block.chainid, address(r), uint32(slot), value, keyHash));
         r.commitState(abi.encodePacked(uint32(slot), value), abi.encodePacked(commitment));
-        accounts[id] = total;
+        if (total > accounts[id]) accounts[id] = total;
         ++commits;
     }
 }

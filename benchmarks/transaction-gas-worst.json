@@ -1,28 +1,33 @@
 {
   "environment": "Anvil 1.8.1 Osaka, 16,777,216 transaction cap, mock verifier and 32-byte mock proof",
-  "all_nonzero_new_words": true,
+  "all_nonzero_claim_bytes": true,
   "measurements": [
     {
       "fresh": false,
-      "maximum_words_mock_only": 1100,
+      "maximum_words_mock_only": 1067,
       "samples": [
         {
           "words": 128,
-          "gas_used": 1974307,
+          "gas_used": 2036275,
           "success": true
         },
         {
           "words": 512,
-          "gas_used": 7813026,
+          "gas_used": 8054368,
           "success": true
         },
         {
-          "words": 1100,
-          "gas_used": 16776292,
+          "words": 647,
+          "gas_used": 10173322,
           "success": true
         },
         {
-          "words": 1101,
+          "words": 1067,
+          "gas_used": 16774347,
+          "success": true
+        },
+        {
+          "words": 1068,
           "gas_used": 16777216,
           "success": false
         }
@@ -30,25 +35,25 @@
     },
     {
       "fresh": true,
-      "maximum_words_mock_only": 517,
+      "maximum_words_mock_only": 511,
       "samples": [
         {
           "words": 128,
-          "gas_used": 4183118,
+          "gas_used": 4240094,
+          "success": true
+        },
+        {
+          "words": 322,
+          "gas_used": 10588487,
+          "success": true
+        },
+        {
+          "words": 511,
+          "gas_used": 16776925,
           "success": true
         },
         {
           "words": 512,
-          "gas_used": 16588237,
-          "success": true
-        },
-        {
-          "words": 517,
-          "gas_used": 16750008,
-          "success": true
-        },
-        {
-          "words": 518,
           "gas_used": 16777216,
           "success": false
         }

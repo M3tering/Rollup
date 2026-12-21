@@ -59,10 +59,6 @@ contract RollupTest is Test {
         assertEq(r.VKEY_ADMIN(), address(this));
     }
 
-    function oldWord(uint256 slot) internal view returns (uint256) {
-        return slot < r.wordCount() ? r.words(slot) : 0;
-    }
-
     function proofFor(bytes memory updates) internal view returns (bytes memory) {
         bytes memory transcript = abi.encodePacked(block.chainid, address(r));
         for (uint256 offset; offset < updates.length; offset += 36) {
@@ -72,14 +68,13 @@ contract RollupTest is Test {
                 slot := shr(224, mload(add(add(updates, 32), offset)))
                 value := mload(add(add(updates, 36), offset))
             }
-            uint256 old = oldWord(slot);
             bytes32[4] memory keys;
             for (uint64 lane; lane < 4; ++lane) {
-                if (uint64(old >> (lane * 64)) != uint64(value >> (lane * 64))) {
+                if (uint64(value >> (lane * 64)) != 0) {
                     keys[lane] = r.publicKey(uint64(slot) * 4 + lane);
                 }
             }
-            transcript = bytes.concat(transcript, abi.encodePacked(slot, old, value, keccak256(abi.encode(keys))));
+            transcript = bytes.concat(transcript, abi.encodePacked(slot, value, keccak256(abi.encode(keys))));
         }
         return abi.encodePacked(keccak256(transcript));
     }
@@ -123,15 +118,46 @@ contract RollupTest is Test {
         assertEq(r.account(4), 1);
     }
 
-    function testReplayAndStaleOldWordRejected() public {
-        bytes memory updates = abi.encodePacked(uint32(0), uint256(2));
+    function testPartiallyCoveredProofEmitsMergedWordsAndReplayIsSilent() public {
+        bytes memory updates = abi.encodePacked(uint32(0), uint256(2), uint32(9), uint256(1));
         bytes memory proof = proofFor(updates);
         commit(0, uint256(1));
+        commit(9, uint256(3));
+        vm.expectEmit(address(r));
+        emit IRollup.StateCommitted(abi.encodePacked(uint32(0), uint256(2), uint32(9), uint256(3)));
+        r.commitState(updates, proof);
+        vm.recordLogs();
+        r.commitState(updates, proof);
+        assertEq(vm.getRecordedLogs().length, 0);
+        assertEq(r.words(0), 2);
+        assertEq(r.words(9), 3);
+        vm.expectRevert("statement mismatch");
+        r.commitState(updates, hex"");
+    }
+
+    function testCoveredClaimStillBindsKey() public {
+        r.setPublicKey(0, bytes32(uint256(1)));
+        bytes memory updates = abi.encodePacked(uint32(0), uint256(1) | (uint256(3) << 64));
+        bytes memory proof = proofFor(updates);
+        commit(0, 2);
+        r.setPublicKey(0, bytes32(0));
         vm.expectRevert("statement mismatch");
         r.commitState(updates, proof);
-        r.commitState(updates, proofFor(updates));
-        vm.expectRevert(IRollup.InvalidUpdate.selector);
-        r.commitState(updates, proof);
+        assertEq(r.words(0), 2);
+    }
+
+    function testFuzzCommutativeMerge(uint256 a, uint256 b) public {
+        vm.assume(a != 0 && b != 0);
+        commit(0, a);
+        commit(0, b);
+        commit(1, b);
+        commit(1, a);
+        assertEq(r.words(0), r.words(1));
+        for (uint64 lane; lane < 4; ++lane) {
+            uint64 x = uint64(a >> (64 * lane));
+            uint64 y = uint64(b >> (64 * lane));
+            assertEq(r.account(lane), x > y ? x : y);
+        }
     }
 
     function testChainAndDeploymentBound() public {
@@ -186,7 +212,7 @@ contract RollupTest is Test {
         r.setPublicKey(uint64(1) << 34, bytes32(uint256(1)));
     }
 
-    function testEventContainsExactCalldataUpdates() public {
+    function testFreshEventContainsCompleteWords() public {
         bytes memory updates = abi.encodePacked(uint32(0), uint256(1), uint32(8), uint256(2));
         bytes memory proof = proofFor(updates);
         vm.recordLogs();
@@ -222,7 +248,7 @@ contract RollupTest is Test {
         vm.etch(target, address(r).code);
         vm.chainId(1);
         vm.store(target, bytes32(0), bytes32(uint256(2)));
-        vm.store(target, keccak256(abi.encode(uint256(0))), vm.parseJsonBytes32(f, ".oldWord"));
+        vm.store(target, keccak256(abi.encode(uint256(0))), bytes32(uint256(30000)));
         bytes32 key = 0x197f6b23e16c8532c6abc838facd5ea789be0c76b2920334039bfa8b3d368d61;
         uint64[4] memory meters = [uint64(0), uint64(3), uint64(4), uint64(4000)];
         for (uint256 i; i < 4; ++i) {
@@ -230,7 +256,8 @@ contract RollupTest is Test {
         }
         Rollup(target)
             .commitState(vm.parseJsonBytes(f, ".payload"), abi.encodePacked(vm.parseJsonBytes32(f, ".commitment")));
-        assertEq(Rollup(target).account(0), 25600);
+        assertEq(Rollup(target).account(0), 30000);
+        assertEq(Rollup(target).account(3), 99999);
         assertEq(Rollup(target).account(4), 600);
     }
 }

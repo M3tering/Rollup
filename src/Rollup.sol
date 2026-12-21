@@ -11,7 +11,7 @@ contract Rollup is IRollup {
     mapping(uint64 => bytes32) public publicKey;
     ISP1Verifier public constant VERIFIER = ISP1Verifier(0x397A5f7f3dBd538f23DE225B51f532c34448dA9B);
     // Sepolia testing only. Rebuild/re-derive this key when changing the guest.
-    bytes32 public SP1_PROGRAM_VKEY = 0x00519c7f493f07e9226f4a51a9763993f855541ed525f05d01f25b629a8f0d82;
+    bytes32 public SP1_PROGRAM_VKEY = 0x00f0262d00a4eae03893e29d03126ca6cec41f5dbe5221abadc3a2e83225eb9f;
     address public immutable VKEY_ADMIN = msg.sender;
     address public constant M3ter = 0x2c0008b6ea87802fc729A8f34B534F9D90d7Ac53;
     uint8 public constant FORMAT = 0;
@@ -19,13 +19,14 @@ contract Rollup is IRollup {
     // ID + 1 distinguishes meter 0 from an unregistered key; zero keys are never indexed.
     mapping(bytes32 => uint64) private _m3terIdPlusOne;
 
-    /// @dev Records: uint32 slot (BE), uint256 new value (BE), strictly ascending.
-    /// Transcript: chainId(32), this(20), then slot(4), old(32), new(32), usedKeysHash(32).
+    /// @dev Records: uint32 slot (BE), uint256 claims (BE), strictly ascending.
+    /// Transcript: chainId(32), this(20), then slot(4), claims(32), usedKeysHash(32).
     /// Verification is STATICCALL; failure atomically rolls back provisional writes.
     function commitState(bytes calldata updates, bytes calldata proof) external {
         if (updates.length == 0 || updates.length % 36 != 0) revert InvalidEncoding();
         uint256 count = updates.length / 36;
-        bytes memory transcript = new bytes(52 + 100 * count);
+        bytes memory transcript = new bytes(52 + 68 * count);
+        bytes memory applied = updates;
         uint256 baseSlot;
         assembly ("memory-safe") {
             mstore(add(transcript, 32), chainid())
@@ -33,6 +34,7 @@ contract Rollup is IRollup {
             mstore(0, words.slot)
             baseSlot := keccak256(0, 32)
         }
+        bool advanced;
         uint256 previous;
         for (uint256 i; i < count; ++i) {
             uint256 slot;
@@ -44,16 +46,32 @@ contract Rollup is IRollup {
                 value := calldataload(add(record, 4))
                 old := sload(add(baseSlot, slot))
             }
-            if ((i != 0 && slot <= previous) || value <= old) revert InvalidUpdate();
+            if ((i != 0 && slot <= previous) || value == 0) revert InvalidUpdate();
             previous = slot;
-            bytes32 keysHash = _keysHash(slot, old ^ value);
+            bytes32 keysHash = _keysHash(slot, value);
             assembly ("memory-safe") {
-                let dest := add(add(transcript, 84), mul(i, 100))
+                let dest := add(add(transcript, 84), mul(i, 68))
                 mstore(dest, shl(224, slot))
-                mstore(add(dest, 4), old)
-                mstore(add(dest, 36), value)
-                mstore(add(dest, 68), keysHash)
-                sstore(add(baseSlot, slot), value)
+                mstore(add(dest, 4), value)
+                mstore(add(dest, 36), keysHash)
+                // Compare unsigned lanes separately. Copy only the bits of a
+                // higher stored register, including any lane the proof omitted.
+                function preserve(stored, proposed, mask) -> result {
+                    result := proposed
+                    if gt(and(stored, mask), and(proposed, mask)) {
+                        result := xor(proposed, and(xor(proposed, stored), mask))
+                    }
+                }
+                let lane := 0xffffffffffffffff
+                value := preserve(old, value, lane)
+                value := preserve(old, value, shl(64, lane))
+                value := preserve(old, value, shl(128, lane))
+                value := preserve(old, value, shl(192, lane))
+                mstore(add(add(applied, 36), mul(i, 36)), value)
+                if iszero(eq(value, old)) {
+                    advanced := 1
+                    sstore(add(baseSlot, slot), value)
+                }
             }
         }
         if (previous >= words.length) {
@@ -61,7 +79,7 @@ contract Rollup is IRollup {
         }
         // ISP1Verifier declares verifyProof view: compiler emits STATICCALL, with a code-existence check.
         VERIFIER.verifyProof(SP1_PROGRAM_VKEY, abi.encodePacked(keccak256(transcript)), proof);
-        emit StateCommitted(updates);
+        if (advanced) emit StateCommitted(applied);
     }
 
     /// @notice Any relayer can submit the signed format and register without an SP1 proof.
@@ -125,7 +143,7 @@ contract Rollup is IRollup {
         return slot < words.length ? uint64(words[slot] >> (64 * (id % 4))) : 0;
     }
 
-    function _keysHash(uint256 slot, uint256 changed) private view returns (bytes32 hash) {
+    function _keysHash(uint256 slot, uint256 claims) private view returns (bytes32 hash) {
         // Reuse temporary memory instead of allocating 128 bytes on every iteration.
         // slot is decoded as uint32, so all four meter IDs fit safely in uint64.
         assembly ("memory-safe") {
@@ -136,19 +154,19 @@ contract Rollup is IRollup {
             mstore(add(buffer, 64), 0)
             mstore(add(buffer, 96), 0)
             mstore(32, publicKey.slot)
-            if and(changed, 0xffffffffffffffff) {
+            if and(claims, 0xffffffffffffffff) {
                 mstore(0, first)
                 mstore(buffer, sload(keccak256(0, 64)))
             }
-            if and(shr(64, changed), 0xffffffffffffffff) {
+            if and(shr(64, claims), 0xffffffffffffffff) {
                 mstore(0, add(first, 1))
                 mstore(add(buffer, 32), sload(keccak256(0, 64)))
             }
-            if and(shr(128, changed), 0xffffffffffffffff) {
+            if and(shr(128, claims), 0xffffffffffffffff) {
                 mstore(0, add(first, 2))
                 mstore(add(buffer, 64), sload(keccak256(0, 64)))
             }
-            if shr(192, changed) {
+            if shr(192, claims) {
                 mstore(0, add(first, 3))
                 mstore(add(buffer, 96), sload(keccak256(0, 64)))
             }

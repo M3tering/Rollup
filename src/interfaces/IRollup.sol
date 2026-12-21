@@ -13,9 +13,12 @@ interface IRollup {
     error KeyAlreadyRegistered();
     error KeyNotFound();
     event KeyChanged(uint64 indexed id, bytes32 key);
+    /// @notice Complete post-merge words for all submitted slots when any register advances.
     event StateCommitted(bytes updates);
     event ProgramVKeyChanged(bytes32 previousVKey, bytes32 newVKey);
 
+    /// @notice Merge sorted slot/claim records by lane. A zero lane makes no claim.
+    /// A valid proof already covered in full succeeds silently.
     function commitState(bytes calldata updates, bytes calldata proof) external;
     function submitReading(uint64 id, bytes calldata message, bytes32 r, bytes32 s) external;
     function setPublicKey(uint64 id, bytes32 key) external;

@@ -39,30 +39,28 @@ contract DirectTest is Test {
         target.submitReading(7, message, r, s);
     }
 
-    function testDirectPreservesNeighborAndInvalidatesStaleProof() public {
+    function testDirectPreservesNeighborAndMergesConcurrentProof() public {
         uint256 old = 50;
         bytes32 empty = keccak256(new bytes(128));
         target.commitState(
             abi.encodePacked(uint32(1), old),
-            abi.encodePacked(
-                keccak256(abi.encodePacked(block.chainid, address(target), uint32(1), uint256(0), old, empty))
-            )
+            abi.encodePacked(keccak256(abi.encodePacked(block.chainid, address(target), uint32(1), old, empty)))
         );
-        uint256 proposed = (uint256(TOTAL + 1) << 192) | 51;
+        uint256 proposed = (uint256(TOTAL - 1) << 192) | 51;
         bytes32 digest = keccak256(
             abi.encodePacked(
                 block.chainid,
                 address(target),
                 uint32(1),
-                old,
                 proposed,
                 keccak256(abi.encode(bytes32(0), bytes32(0), bytes32(0), key))
             )
         );
         target.submitReading(7, message, r, s);
-        vm.expectRevert("statement mismatch");
+        vm.expectEmit(address(target));
+        emit IRollup.StateCommitted(abi.encodePacked(uint32(1), (uint256(TOTAL) << 192) | 51));
         target.commitState(abi.encodePacked(uint32(1), proposed), abi.encode(digest));
-        assertEq(target.account(4), 50);
+        assertEq(target.account(4), 51);
         assertEq(target.account(7), TOTAL);
     }
 

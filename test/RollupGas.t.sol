@@ -40,7 +40,7 @@ contract RollupGasTest is Test {
     function benchmark(uint256 count, bool fresh, uint256 changedMeters) internal {
         Rollup target = new Rollup();
         vm.etch(address(target.VERIFIER()), address(new TestVerifier()).code);
-        bytes memory transcript = new bytes(52 + 100 * count);
+        bytes memory transcript = new bytes(52 + 68 * count);
         bytes memory payload = new bytes(36 * count);
         assembly {
             mstore(add(transcript, 32), chainid())
@@ -50,10 +50,8 @@ contract RollupGasTest is Test {
             uint256 old;
             uint256 value;
             for (uint256 p; p < 4; ++p) {
-                if (!fresh) old |= (uint256(10000) | (uint256(100) << 40)) << (64 * p);
-                value |= (p < changedMeters
-                            ? (uint256(10001) | (uint256(101) << 40))
-                            : (uint256(10000) | (uint256(100) << 40))) << (64 * p);
+                if (!fresh) old |= uint256(10000) << (64 * p);
+                if (p < changedMeters) value |= uint256(10001) << (64 * p);
             }
             if (count == 4096) value = type(uint256).max;
             bytes32[4] memory keys;
@@ -68,11 +66,10 @@ contract RollupGasTest is Test {
                     vm.store(address(target), keccak256(abi.encode(i * 4 + p, uint256(1))), bytes32(uint256(7)));
                 }
                 assembly {
-                    let dest := add(add(transcript, 84), mul(i, 100))
+                    let dest := add(add(transcript, 84), mul(i, 68))
                     mstore(dest, shl(224, i))
-                    mstore(add(dest, 4), old)
-                    mstore(add(dest, 36), value)
-                    mstore(add(dest, 68), hash)
+                    mstore(add(dest, 4), value)
+                    mstore(add(dest, 36), hash)
                     let wire := add(add(payload, 32), mul(i, 36))
                     mstore(wire, shl(224, i))
                     mstore(add(wire, 4), value)

@@ -80,9 +80,8 @@ contract ForkRollupTest is Test {
         uint256 next = WORD + 10;
         bytes32[4] memory keys;
         keys[0] = key;
-        bytes32 digest = keccak256(
-            abi.encodePacked(block.chainid, address(child), uint32(2), WORD, next, keccak256(abi.encode(keys)))
-        );
+        bytes32 digest =
+            keccak256(abi.encodePacked(block.chainid, address(child), uint32(2), next, keccak256(abi.encode(keys))));
         child.commitState(abi.encodePacked(uint32(2), next), abi.encode(child.SP1_PROGRAM_VKEY(), abi.encode(digest)));
         assertEq(child.account(8), 12355);
     }
