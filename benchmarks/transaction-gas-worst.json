@@ -4,30 +4,30 @@
   "measurements": [
     {
       "fresh": false,
-      "maximum_words_mock_only": 1067,
+      "maximum_words_mock_only": 1080,
       "samples": [
         {
           "words": 128,
-          "gas_used": 2036275,
+          "gas_used": 2011699,
           "success": true
         },
         {
           "words": 512,
-          "gas_used": 8054368,
+          "gas_used": 7956064,
           "success": true
         },
         {
           "words": 647,
-          "gas_used": 10173322,
+          "gas_used": 10049098,
           "success": true
         },
         {
-          "words": 1067,
-          "gas_used": 16774347,
+          "words": 1080,
+          "gas_used": 16771251,
           "success": true
         },
         {
-          "words": 1068,
+          "words": 1081,
           "gas_used": 16777216,
           "success": false
         }
@@ -35,25 +35,30 @@
     },
     {
       "fresh": true,
-      "maximum_words_mock_only": 511,
+      "maximum_words_mock_only": 513,
       "samples": [
         {
           "words": 128,
-          "gas_used": 4240094,
+          "gas_used": 4218206,
           "success": true
         },
         {
           "words": 322,
-          "gas_used": 10588487,
-          "success": true
-        },
-        {
-          "words": 511,
-          "gas_used": 16776925,
+          "gas_used": 10533425,
           "success": true
         },
         {
           "words": 512,
+          "gas_used": 16722059,
+          "success": true
+        },
+        {
+          "words": 513,
+          "gas_used": 16754998,
+          "success": true
+        },
+        {
+          "words": 514,
           "gas_used": 16777216,
           "success": false
         }

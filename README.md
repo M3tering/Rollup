@@ -44,7 +44,7 @@ If any register advances, `StateCommitted(bytes updates)` contains the complete 
 
 Under the Prover's default 15 million gas budgets for the current schedule, the initial admission limits are 647 reused words or 322 fresh words. A full word carries four meter claims. Live estimates, proof costs and local execution limits can reduce the batch.
 
-The [local measurements](benchmarks/transaction-gas-worst.json) use Anvil Osaka, a 16,777,216 gas cap, a digest-checking mock verifier and a 32-byte mock proof. With all claim bytes nonzero and four key reads per slot, 647 reused words cost 10,173,322 gas and 322 fresh words cost 10,588,487 gas. The reused case keeps three higher registers per slot. The mock ceilings exclude real SP1 verification and proof calldata. Reproduce both datasets after building with `python3 scripts/benchmark.py` and `WORST_WORD=1 python3 scripts/benchmark.py`.
+The [local measurements](benchmarks/transaction-gas-worst.json) use Anvil Osaka, a 16,777,216 gas cap, a digest-checking mock verifier and a 32-byte mock proof. With all claim bytes nonzero and four key reads per slot, 647 reused words cost 10,049,098 gas and 322 fresh words cost 10,533,425 gas. The reused case keeps three higher registers per slot. The mock ceilings exclude real SP1 verification and proof calldata. Reproduce both datasets after building with `python3 scripts/benchmark.py` and `WORST_WORD=1 python3 scripts/benchmark.py`.
 
 ## Development
 

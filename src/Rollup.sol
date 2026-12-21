@@ -56,17 +56,16 @@ contract Rollup is IRollup {
                 mstore(add(dest, 36), keysHash)
                 // Compare unsigned lanes separately. Copy only the bits of a
                 // higher stored register, including any lane the proof omitted.
-                function preserve(stored, proposed, mask) -> result {
-                    result := proposed
-                    if gt(and(stored, mask), and(proposed, mask)) {
-                        result := xor(proposed, and(xor(proposed, stored), mask))
-                    }
-                }
-                let lane := 0xffffffffffffffff
-                value := preserve(old, value, lane)
-                value := preserve(old, value, shl(64, lane))
-                value := preserve(old, value, shl(128, lane))
-                value := preserve(old, value, shl(192, lane))
+                let mask := 0xffffffffffffffff
+                let keep := 0
+                if gt(and(old, mask), and(value, mask)) { keep := mask }
+                mask := shl(64, mask)
+                if gt(and(old, mask), and(value, mask)) { keep := or(keep, mask) }
+                mask := shl(64, mask)
+                if gt(and(old, mask), and(value, mask)) { keep := or(keep, mask) }
+                mask := shl(64, mask)
+                if gt(and(old, mask), and(value, mask)) { keep := or(keep, mask) }
+                value := xor(value, and(xor(value, old), keep))
                 mstore(add(add(applied, 36), mul(i, 36)), value)
                 if iszero(eq(value, old)) {
                     advanced := 1
