@@ -14,7 +14,7 @@ contract ForkRollup is Rollup {
     address private constant HISTORY = 0x0000F90827F1C53a10cb7A02335B175320002935;
 
     constructor(address parent, uint256 blockNumber, uint256 length, bytes memory records, bytes memory proof) {
-        // Old words mix nonce and Wh. They cannot be treated as mWh registers.
+        // Old words mix nonce and Wh. They cannot be treated as mWh accounts.
         if (Rollup(parent).FORMAT() != FORMAT) revert InvalidEncoding();
         bytes32 blockHash = blockhash(blockNumber);
         if (blockHash == 0) {

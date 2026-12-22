@@ -18,7 +18,7 @@ contract DirectTest is Test {
         vm.etch(target.M3ter(), address(new TestM3ter()).code);
         TestM3ter(target.M3ter()).setOwner(address(this));
         vm.etch(address(target.VERIFIER()), address(new TestVerifier()).code);
-        string memory fixture = vm.readFile("test/fixtures/register.json");
+        string memory fixture = vm.readFile("test/fixtures/account.json");
         key = vm.parseBytes32(string.concat("0x", vm.parseJsonString(fixture, ".key")));
         message = vm.parseBytes(string.concat("0x", vm.parseJsonString(fixture, ".message")));
         (r, s) = abi.decode(

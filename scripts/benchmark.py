@@ -50,10 +50,10 @@ batch([('anvil_setStorageAt',[target,slot,hx(word(7))]) for slot in slots])
 selector=hashbytes(b'commitState(bytes,bytes)')[:4]
 keys_hash=hashbytes(word(7)*4)
 worst = os.environ.get("WORST_WORD") == "1"
-# For all-nonzero claim bytes, preserve three larger registers on reused slots.
-register = (1<<64)-2 if worst else 10_001_000_000
-new = sum(register<<(64*i) for i in range(4))
-old = sum(((register+1 if i else register-1) if worst else 10_000_000_000)<<(64*i) for i in range(4))
+# For all-nonzero claim bytes, preserve three higher accounts on reused slots.
+account_mwh = (1<<64)-2 if worst else 10_001_000_000
+new = sum(account_mwh<<(64*i) for i in range(4))
+old = sum(((account_mwh+1 if i else account_mwh-1) if worst else 10_000_000_000)<<(64*i) for i in range(4))
 def calldata(count):
  payload=b''.join(i.to_bytes(4,'big')+word(new) for i in range(count))
  transcript=word(chain)+bytes.fromhex(target[2:])+b''.join(i.to_bytes(4,'big')+word(new)+keys_hash for i in range(count))

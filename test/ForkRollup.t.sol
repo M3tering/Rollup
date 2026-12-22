@@ -47,7 +47,7 @@ contract ForkRollupTest is Test {
         }
     }
 
-    function testRejectPreRegisterParent() public {
+    function testRejectLegacyNonceParent() public {
         vm.etch(PARENT, hex"");
         vm.expectRevert();
         this.deployChild(PARENT, BLOCK_NUMBER, 0, "", "");

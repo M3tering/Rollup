@@ -5,13 +5,13 @@ import {ISP1Verifier} from "./interfaces/ISP1Verifier.sol";
 
 import {Ed25519} from "./vendor/ed25519/Ed25519.sol";
 
-/// @notice Four cumulative uint64 mWh registers per word. Lane zero is least significant.
+/// @notice Four uint64 lifetime accounts in mWh per word. Lane zero is least significant.
 contract Rollup is IRollup {
     uint256[] public words;
     mapping(uint64 => bytes32) public publicKey;
     ISP1Verifier public constant VERIFIER = ISP1Verifier(0x397A5f7f3dBd538f23DE225B51f532c34448dA9B);
     // Sepolia testing only. Rebuild/re-derive this key when changing the guest.
-    bytes32 public SP1_PROGRAM_VKEY = 0x00f0262d00a4eae03893e29d03126ca6cec41f5dbe5221abadc3a2e83225eb9f;
+    bytes32 public SP1_PROGRAM_VKEY = 0x000aa2ea72cb9ba537ac3e671a44c0e559634ad9085ad5a6f0fff244641d2f12;
     address public immutable VKEY_ADMIN = msg.sender;
     address public constant M3ter = 0x2c0008b6ea87802fc729A8f34B534F9D90d7Ac53;
     uint8 public constant FORMAT = 0;
@@ -55,7 +55,7 @@ contract Rollup is IRollup {
                 mstore(add(dest, 4), value)
                 mstore(add(dest, 36), keysHash)
                 // Compare unsigned lanes separately. Copy only the bits of a
-                // higher stored register, including any lane the proof omitted.
+                // higher stored account, including any lane the proof omitted.
                 let mask := 0xffffffffffffffff
                 let keep := 0
                 if gt(and(old, mask), and(value, mask)) { keep := mask }
@@ -81,7 +81,7 @@ contract Rollup is IRollup {
         if (advanced) emit StateCommitted(applied);
     }
 
-    /// @notice Any relayer can submit the signed format and register without an SP1 proof.
+    /// @notice Any relayer can submit the signed lifetime account without an SP1 proof.
     function submitReading(uint64 id, bytes calldata message, bytes32 r, bytes32 s) external {
         if (message.length != 9 || uint8(message[0]) != FORMAT) revert InvalidEncoding();
         bytes32 key = publicKey[id];

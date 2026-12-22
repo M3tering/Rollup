@@ -13,7 +13,7 @@ interface IRollup {
     error KeyAlreadyRegistered();
     error KeyNotFound();
     event KeyChanged(uint64 indexed id, bytes32 key);
-    /// @notice Complete post-merge words for all submitted slots when any register advances.
+    /// @notice Complete post-merge words for all submitted slots when any account advances.
     event StateCommitted(bytes updates);
     event ProgramVKeyChanged(bytes32 previousVKey, bytes32 newVKey);
 
