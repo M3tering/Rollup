@@ -106,6 +106,7 @@ contract KeystoreHandler is Test {
     bytes32[8] public keys;
     uint64[9] public ownersPlusOne;
     uint64[9] public bindings;
+    uint256[2] public checkpoints;
 
     constructor(Rollup target) {
         r = target;
@@ -121,6 +122,7 @@ contract KeystoreHandler is Test {
             return;
         }
         r.setPublicKey(id, key);
+        if (keys[id] != 0 && key != keys[id]) checkpoints[id / 4] = block.number;
         if (keys[id] != bytes32(0)) ownersPlusOne[uint256(keys[id])] = 0;
         keys[id] = key;
         if (keyNumber != 0) {
@@ -160,6 +162,10 @@ contract KeystoreInvariantTest is StdInvariant, Test {
                 assertEq(r.m3terId(bytes32(keyNumber)), ownerPlusOne - 1);
             }
         }
-        assertEq(r.wordCount(), 0);
+        uint256 length = h.checkpoints(1) > 0 ? 2 : h.checkpoints(0) > 0 ? 1 : 0;
+        assertEq(r.wordCount(), length);
+        for (uint256 i; i < length; ++i) {
+            assertEq(r.words(i), h.checkpoints(i) << 224);
+        }
     }
 }

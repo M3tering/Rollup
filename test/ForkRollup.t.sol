@@ -62,7 +62,7 @@ contract ForkRollupTest is Test {
     }
 
     function testForkHasSparseHistoricalStateAndUsesInheritedTransitions() public {
-        bytes memory records = abi.encodePacked(uint32(2), WORD, uint32(9), uint256(42));
+        bytes memory records = abi.encodePacked(uint32(2), WORD, uint32(9), (uint256(299) << 224) | 42);
         bytes memory proof = proofFor(PARENT, BLOCK_HASH, 12, records);
         ForkRollup child = this.deployChild(PARENT, BLOCK_NUMBER, 12, records, proof);
         assertEq(child.wordCount(), 12);
@@ -77,12 +77,13 @@ contract ForkRollupTest is Test {
         bytes32 key = keccak256("meter key");
         child.setPublicKey(8, key);
         assertEq(child.m3terId(key), 8);
-        uint256 next = WORD + 10;
-        bytes32[4] memory keys;
-        keys[0] = key;
-        bytes32 digest =
-            keccak256(abi.encodePacked(block.chainid, address(child), uint32(2), next, keccak256(abi.encode(keys))));
-        child.commitState(abi.encodePacked(uint32(2), next), abi.encode(child.SP1_PROGRAM_VKEY(), abi.encode(digest)));
+        uint224 next = uint224(WORD + 10);
+        bytes32 digest = keccak256(abi.encodePacked(block.chainid, address(child), BLOCK_HASH, uint32(2), next));
+        child.commitState(
+            uint64(BLOCK_NUMBER),
+            abi.encodePacked(uint32(2), next),
+            abi.encode(child.SP1_PROGRAM_VKEY(), abi.encode(digest))
+        );
         assertEq(child.account(8), 12355);
     }
 

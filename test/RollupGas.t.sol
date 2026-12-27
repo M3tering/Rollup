@@ -40,48 +40,28 @@ contract RollupGasTest is Test {
     function benchmark(uint256 count, bool fresh, uint256 changedMeters) internal {
         Rollup target = new Rollup();
         vm.etch(address(target.VERIFIER()), address(new TestVerifier()).code);
-        bytes memory transcript = new bytes(52 + 68 * count);
-        bytes memory payload = new bytes(36 * count);
-        assembly {
-            mstore(add(transcript, 32), chainid())
-            mstore(add(transcript, 64), shl(96, target))
+        vm.roll(43);
+        vm.setBlockhash(42, keccak256("fixture"));
+        bytes memory payload = new bytes(32 * count);
+        uint256 old;
+        uint256 value;
+        for (uint256 p; p < 4; ++p) {
+            old |= uint256(10000) << (56 * p);
+            if (p < changedMeters) value |= uint256(10001) << (56 * p);
         }
-        {
-            uint256 old;
-            uint256 value;
-            for (uint256 p; p < 4; ++p) {
-                if (!fresh) old |= uint256(10000) << (64 * p);
-                if (p < changedMeters) value |= uint256(10001) << (64 * p);
-            }
-            if (count == 4096) value = type(uint256).max;
-            bytes32[4] memory keys;
-            for (uint256 p; p < changedMeters; ++p) {
-                keys[p] = bytes32(uint256(7));
-            }
-            bytes32 hash = keccak256(abi.encode(keys));
-            uint256 base = uint256(keccak256(abi.encode(uint256(0))));
-            for (uint256 i; i < count; ++i) {
-                if (!fresh) vm.store(address(target), bytes32(base + i), bytes32(old));
-                for (uint256 p; p < 4; ++p) {
-                    vm.store(address(target), keccak256(abi.encode(i * 4 + p, uint256(1))), bytes32(uint256(7)));
-                }
-                assembly {
-                    let dest := add(add(transcript, 84), mul(i, 68))
-                    mstore(dest, shl(224, i))
-                    mstore(add(dest, 4), value)
-                    mstore(add(dest, 36), hash)
-                    let wire := add(add(payload, 32), mul(i, 36))
-                    mstore(wire, shl(224, i))
-                    mstore(add(wire, 4), value)
-                }
-            }
-            if (!fresh) vm.store(address(target), bytes32(0), bytes32(count));
+        if (count == 4096) value = type(uint224).max;
+        uint256 base = uint256(keccak256(abi.encode(uint256(0))));
+        for (uint256 i; i < count; ++i) {
+            if (!fresh) vm.store(address(target), bytes32(base + i), bytes32(old));
+            assembly { mstore(add(add(payload, 32), mul(i, 32)), or(shl(224, i), value)) }
         }
+        if (!fresh) vm.store(address(target), bytes32(0), bytes32(count));
+        bytes memory transcript = abi.encodePacked(block.chainid, address(target), blockhash(42), payload);
         measure(target, payload, abi.encodePacked(keccak256(transcript)), count);
     }
 
     function measure(Rollup target, bytes memory payload, bytes memory proof, uint256 count) internal {
-        bytes memory callData = abi.encodeCall(target.commitState, (payload, proof));
+        bytes memory callData = abi.encodeCall(target.commitState, (42, payload, proof));
         uint256 intrinsic = 21000;
         for (uint256 i; i < callData.length; ++i) {
             intrinsic += callData[i] == 0 ? 4 : 16;
@@ -89,7 +69,7 @@ contract RollupGasTest is Test {
         vm.cool(address(target));
         vm.cool(address(target.VERIFIER()));
         uint256 beforeGas = gasleft();
-        target.commitState(payload, proof);
+        target.commitState(42, payload, proof);
         uint256 used = beforeGas - gasleft();
         emit log_named_uint("words", count);
         emit log_named_uint("execution (mock verifier, includes CALL overhead)", used);

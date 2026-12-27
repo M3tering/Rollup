@@ -11,7 +11,7 @@ contract DirectTest is Test {
     bytes message;
     bytes32 r;
     bytes32 s;
-    uint64 constant TOTAL = 0xfedcba9876543210;
+    uint64 constant TOTAL = uint64(0xfedcba9876543210) / 1000;
 
     function setUp() public {
         target = new Rollup();
@@ -29,7 +29,7 @@ contract DirectTest is Test {
 
     function testPermissionlessSubmissionAndReplay() public {
         vm.expectEmit(address(target));
-        emit IRollup.StateCommitted(abi.encodePacked(uint32(1), uint256(TOTAL) << 192));
+        emit IRollup.StateCommitted(abi.encodePacked(uint32(1), uint256(TOTAL) << 168));
         vm.prank(address(0xBEEF));
         target.submitReading(7, message, r, s);
         assertEq(target.account(7), TOTAL);
@@ -40,26 +40,18 @@ contract DirectTest is Test {
     }
 
     function testDirectPreservesNeighborAndMergesConcurrentProof() public {
-        uint256 old = 50;
-        bytes32 empty = keccak256(new bytes(128));
+        vm.roll(43);
+        vm.setBlockhash(42, keccak256("fixture"));
+        bytes memory updates = abi.encodePacked(uint32(1), uint224(50));
         target.commitState(
-            abi.encodePacked(uint32(1), old),
-            abi.encodePacked(keccak256(abi.encodePacked(block.chainid, address(target), uint32(1), old, empty)))
+            42, updates, abi.encode(keccak256(abi.encodePacked(block.chainid, address(target), blockhash(42), updates)))
         );
-        uint256 proposed = (uint256(TOTAL - 1) << 192) | 51;
-        bytes32 digest = keccak256(
-            abi.encodePacked(
-                block.chainid,
-                address(target),
-                uint32(1),
-                proposed,
-                keccak256(abi.encode(bytes32(0), bytes32(0), bytes32(0), key))
-            )
-        );
+        uint224 proposed = (uint224(TOTAL - 1) << 168) | 51;
+        bytes32 digest = keccak256(abi.encodePacked(block.chainid, address(target), blockhash(42), uint32(1), proposed));
         target.submitReading(7, message, r, s);
         vm.expectEmit(address(target));
-        emit IRollup.StateCommitted(abi.encodePacked(uint32(1), (uint256(TOTAL) << 192) | 51));
-        target.commitState(abi.encodePacked(uint32(1), proposed), abi.encode(digest));
+        emit IRollup.StateCommitted(abi.encodePacked(uint32(1), (uint256(TOTAL) << 168) | 51));
+        target.commitState(42, abi.encodePacked(uint32(1), proposed), abi.encode(digest));
         assertEq(target.account(4), 51);
         assertEq(target.account(7), TOTAL);
     }
@@ -80,6 +72,7 @@ contract DirectTest is Test {
         target.setPublicKey(7, bytes32(bytes1(0x01)));
         vm.expectRevert(IRollup.InvalidSignature.selector);
         target.submitReading(7, message, r, s);
-        assertEq(target.wordCount(), 0);
+        assertEq(target.account(7), 0);
+        assertEq(target.words(1) >> 224, block.number);
     }
 }

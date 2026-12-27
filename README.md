@@ -1,50 +1,60 @@
 # 🧮 M3tering Rollup · Dénoncer
 
-A meter signs its lifetime account. Ethereum stores the greatest accepted value, in milliwatt-hours. Anyone can submit a reading directly or prove many readings together using the [Prover](https://github.com/M3tering/Prover/tree/denoncer). Missing intermediate readings never block an update.
+A meter signs its lifetime account. Ethereum stores the greatest accepted whole watt-hour (Wh) value. Anyone can submit a reading directly or prove many readings together using the [Prover](https://github.com/M3tering/Prover/tree/denoncer). Missing intermediate readings never block an update.
 
 This branch requires a new deployment. The existing Sepolia deployment and previous measurements use a different format.
 
 ## Signed data
 
-Ed25519 authenticates exactly nine raw bytes. The first byte is format `0x00`. The remaining eight bytes encode an unsigned big-endian cumulative mWh total. For 600 mWh the message is `000000000000000258`. Allocate a new prefix for each incompatible format. Unknown prefixes fail closed.
+Ed25519 authenticates exactly nine raw bytes. The first byte is format `0x00`. The remaining eight bytes encode an unsigned big-endian cumulative mWh total. For 1,250 mWh the message is `0000000000000004e2`. Both submission paths divide the signed total by 1,000, rounding down to 1 Wh. The next reading includes the fraction because the meter keeps accumulating in mWh. Allocate a new prefix for each incompatible format. Unknown prefixes fail closed.
 
 The relay supplies the meter ID separately. The contract selects the signing key with `publicKey(id)`. The signature carries no independent device identity, deployment or time information. Dedicate each key to this protocol and maintain the same association across forks. See the [signed test vector](test/fixtures/account.json).
 
 ## State and keys
 
-- `account(uint64 id)` returns a uint64 mWh total. Zero is the empty state. Meters must persist their account across resets and key changes. A lower total cannot reset the account.
-- `words(id / 4)` holds four accounts. Shift right by `64 * (id % 4)` and cast to uint64. Check `wordCount()` before calling this array getter. A uint32 slot index supports meter IDs 0 through 17,179,869,183.
+- `account(uint64 id)` returns the whole Wh total in a uint64. Zero is the empty state. Meters must persist their account across resets and key changes. A lower total cannot reset the account.
+- `words(id / 4)` holds four uint56 accounts. Shift right by `56 * (id % 4)` and cast to uint56. The high 32 bits hold the latest key rotation or revocation block. Check `wordCount()` before calling this array getter. A uint32 slot index supports meter IDs 0 through 17,179,869,183.
 - The current M3ter NFT owner can call `setPublicKey(id,key)`. Zero revokes access. `m3terId(key)` returns the currently active ID or reverts. A signing key remains reserved for its first ID even after revocation, preventing reuse of its evidence on another ID within this deployment. Registration assumes owners associate keys honestly. The contract cannot infer which physical device belongs to an NFT.
 - Protect the account from accidental jumps. A valid excessively large total can permanently block smaller readings.
 
 ## Submission
 
-`submitReading(id,message,r,s)` accepts the nine-byte message and the two 32-byte halves of its Ed25519 signature in wire order. Anyone can pay gas. A valid higher reading changes only that lane. Repeated and lower totals revert. A successful call emits `StateCommitted` with the full updated word.
+`submitReading(id,message,r,s)` accepts the nine-byte message and the two 32-byte halves of its Ed25519 signature in wire order. Anyone can pay gas. A valid reading that advances the whole Wh total changes only that lane. Repeated and lower totals revert. A successful call emits `StateCommitted` with the full updated word.
 
 The Solidity verifier is adapted from [mel-project/ed25519-sol](https://github.com/mel-project/ed25519-sol/tree/3b36ec8c361c8fe29e6eff10019521454f888ff5) under the bundled Apache 2.0 license. It uses internal linkage. The Rollup checks compressed point encodings and excludes small-order points. This implementation requires independent review before production use.
 
 ### Concurrent batches
 
-`commitState(updates, proof)` takes strictly ascending, unique 36-byte records. Each record contains a big-endian uint32 slot and four packed uint64 claims. A zero lane makes no claim. The contract rejects an empty batch or a record with four zero lanes.
+`commitState(uint64 anchor, bytes updates, bytes proof)` takes a recent block height and strictly ascending, unique **32-byte** records. Each record contains a big-endian uint32 slot and four packed uint56 Wh claims. Lane zero occupies the low seven bytes. A zero lane makes no claim. The contract rejects an empty batch or a record with four zero lanes.
 
-The SP1 guest verifies one signature per claimed meter. Its public value is the Keccak-256 digest of this concatenation.
+The SP1 guest verifies the block header, Rollup account path, and one public key storage path and signature per claimed meter. It authenticates the key in `publicKey` at mapping slot 1 against the state root at the end of the anchor block. The paths stay off chain. The guest emits one Keccak-256 digest.
 
+```text
+chainId[32] || rollup[20] || anchorHash[32] || (slot[4] || claims[28]) ...
 ```
-chainId[32] || rollup[20] ||
-    (slot[4] || claims[32] || keysHash[32]) ...
-```
 
-For each slot, `keysHash` is Keccak-256 of four 32-byte keys in lane order, starting with meter `4 * slot`. Unclaimed lanes contribute 32 zero bytes. Every claimed lane binds its current key even if a competitor has already covered the claim. Revoking or rotating that key makes the original proof unusable while the key differs.
+The Rollup resolves the anchor hash with `BLOCKHASH` or [EIP-2935](https://eips.ethereum.org/EIPS/eip-2935) for up to 8,191 previous blocks. A rotation or revocation stores the current block number in the affected word. First registration and unchanged keys leave the checkpoint alone. If the checkpoint is newer than the anchor, the entire word stays unchanged, including neighbors whose keys are still valid. At equality the proof already sees the block’s final keys. Rotation fails closed past block 4,294,967,295. An invalid proof reverts even if every word was skipped.
 
 The contract reads each word once and stores the larger value in each lane. For example, in meter ID order, stored totals of `[80, 90, 60, 10]` and claims of `[100, 70, 0, 15]` produce `[100, 90, 60, 15]`. The same result follows if the batches arrive in reverse order with unchanged keys. A competing direct submission can advance an account without invalidating the rest of the batch. Verification failure reverts every provisional write, including array growth.
 
-If any account advances, `StateCommitted(bytes updates)` contains the complete **post-merge words** for all submitted slots, including any fully covered slots. Indexers should read the event because the calldata can contain lower or omitted readings. A valid batch already covered in full succeeds without a write or event.
+If any account advances, `StateCommitted(bytes updates)` contains the complete **post-merge words** for all submitted slots, including covered and skipped slots. Each event record is **36 bytes**, a four-byte slot and a full 32-byte word. Key changes emit `KeyChanged` separately. Indexers tracking checkpoints must also observe rotations and revocations. Indexers should read the event because the calldata can contain lower or omitted readings. A valid batch already covered in full succeeds without a write or event.
 
 ### Capacity
 
-Under the Prover's default 15 million gas budgets for the current schedule, the initial admission limits are 647 reused words or 322 fresh words. A full word carries four meter claims. Live estimates, proof costs and local execution limits can reduce the batch.
+With the Glamsterdam schedule, each changed word costs 12,200 regular gas for a cold read and warm write under [EIP-8038](https://eips.ethereum.org/EIPS/eip-8038). Creating a nonzero slot adds 97,920 state gas under [EIP-8037](https://eips.ethereum.org/EIPS/eip-8037). The first array length write also creates state.
 
-The [local measurements](benchmarks/transaction-gas-worst.json) use Anvil Osaka, a 16,777,216 gas cap, a digest-checking mock verifier and a 32-byte mock proof. With all claim bytes nonzero and four key reads per slot, 647 reused words cost 10,049,098 gas and 322 fresh words cost 10,533,425 gas. The reused case keeps three higher accounts per slot. The mock ceilings exclude real SP1 verification and proof calldata. Reproduce both datasets after building with `python3 scripts/benchmark.py` and `WORST_WORD=1 python3 scripts/benchmark.py`.
+The [Sepolia measurements](benchmarks/sepolia.jsonl) use block 12,423,290, a 200M block gas limit, a digest-checking verifier override and 356 bytes of nonzero proof calldata. They exercise the compiled contract and validate the event. They exclude real SP1 verification. Consecutive slots start at zero and use high-byte-density claims to stress calldata costs.
+
+| Workload | Regular gas with verifier override | Words | Meter claims |
+| --- | ---: | ---: | ---: |
+| Existing, three higher lanes kept | 12,190,470 | 891 | 3,564 |
+| Existing, all four advance | 12,174,432 | 891 | 3,564 |
+| Existing, three kept, mock ceiling | 16,771,069 | 1,226 | 4,904 |
+| Existing, all advance, mock ceiling | 16,776,257 | 1,228 | 4,912 |
+
+With 1.5M regular gas reserved for verification and fixed costs on top of the simulation, 1,116 overlapping or 1,118 fully advancing existing words fit. For all-fresh writes, extrapolating from 200 words adds 10,111 regular gas for array growth. This gives about 1,117 fresh words and roughly 126M total gas with that reserve. The endpoint stopped at 50M, so large fresh batches remain projections. The Prover uses 20% headroom and conservative admission of **891 words** of either kind before RPC, SP1 and fee constraints.
+
+After building, run `RPC_URL=... node scripts/benchmark.cjs` with ethers v6 installed. For a boundary check pass e.g. `'[[1226],[1227],[357,"fresh","estimate"]]'`. Expected gas-limit errors mark the failing side. Use `BLOCK=0xbd907a` with an archive RPC to repeat the recorded block.
 
 ## Development
 
@@ -60,4 +70,4 @@ Use the SP1 program key derived from the exact guest ELF in the Prover release. 
 
 Deploy Rollup for empty genesis. ForkRollup initializes the same storage layout using a verified historical snapshot of a compatible parent. The constructor checks the parent format marker, canonical block hash, array length and sparse records. The marker alone does not establish trust in the parent's implementation. The genesis guest authenticates parent storage, including zero gaps. All records must fit one creation transaction.
 
-Only lifetime accounts migrate. Key registrations and reservations start empty. NFT owners opt in again. The parent stays live and applications select their preferred address or ENS record independently. See the [fork CLI](https://github.com/M3tering/Prover/blob/denoncer/README.md#forking-a-rollup).
+Only the four Wh accounts migrate. The constructor verifies the original records before clearing the parent checkpoint in storage and the event. Both `FORMAT() == 0` and `ACCOUNT_BITS() == 56` are required. Key registrations and reservations start empty. NFT owners opt in again. The parent stays live and applications select their preferred address or ENS record independently. See the [fork CLI](https://github.com/M3tering/Prover/blob/denoncer/README.md#forking-a-rollup).

@@ -15,15 +15,14 @@ contract RollupHandler is Test {
         r = target;
     }
 
-    function update(uint8 rawMeter, uint64 mwh) external {
+    function update(uint8 rawMeter, uint56 wh) external {
         uint64 id = rawMeter % 32;
         uint64 slot = id / 4;
-        uint256 shift = 64 * (id % 4);
-        uint64 total = mwh == 0 ? 1 : mwh;
-        uint256 value = uint256(total) << shift;
-        bytes32 keyHash = keccak256(abi.encode(bytes32(0), bytes32(0), bytes32(0), bytes32(0)));
-        bytes32 commitment = keccak256(abi.encodePacked(block.chainid, address(r), uint32(slot), value, keyHash));
-        r.commitState(abi.encodePacked(uint32(slot), value), abi.encodePacked(commitment));
+        uint256 shift = 56 * (id % 4);
+        uint64 total = wh == 0 ? 1 : wh;
+        uint224 value = uint224(uint256(total) << shift);
+        bytes32 commitment = keccak256(abi.encodePacked(block.chainid, address(r), blockhash(42), uint32(slot), value));
+        r.commitState(42, abi.encodePacked(uint32(slot), value), abi.encodePacked(commitment));
         if (total > accounts[id]) accounts[id] = total;
         ++commits;
     }
@@ -34,6 +33,8 @@ contract RollupInvariantTest is StdInvariant, Test {
     RollupHandler h;
 
     function setUp() public {
+        vm.roll(43);
+        vm.setBlockhash(42, keccak256("fixture"));
         r = new Rollup();
         vm.etch(address(r.VERIFIER()), address(new TestVerifier()).code);
         h = new RollupHandler(r);
