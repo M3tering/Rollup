@@ -1,31 +1,31 @@
 # 🧮 M3tering Rollup · Dénoncer
 
-A meter signs its lifetime account. Ethereum stores the greatest accepted whole watt-hour (Wh) value. Anyone can submit a reading directly or prove many readings together using the [Prover](https://github.com/M3tering/Prover/tree/denoncer). Missing intermediate readings never block an update.
+A meter signs its lifetime account. Ethereum stores the greatest accepted total rounded down to a multiple of 256 mWh. Anyone can submit a reading directly or prove many readings together using the [Prover](https://github.com/M3tering/Prover/tree/denoncer). Missing intermediate readings never block an update.
 
 This branch requires a new deployment. The existing Sepolia deployment and previous measurements use a different format.
 
 ## Signed data
 
-Ed25519 authenticates exactly nine raw bytes. The first byte is format `0x00`. The remaining eight bytes encode an unsigned big-endian cumulative mWh total. For 1,250 mWh the message is `0000000000000004e2`. Both submission paths divide the signed total by 1,000, rounding down to 1 Wh. The next reading includes the fraction because the meter keeps accumulating in mWh. Allocate a new prefix for each incompatible format. Unknown prefixes fail closed.
+Ed25519 authenticates exactly nine raw bytes. The first byte is format `0x00`. The remaining eight bytes encode an unsigned big-endian cumulative mWh total. For 1,250 mWh the message is `0000000000000004e2`. Both submission paths store the top seven bytes of the total. For 1,250 mWh this gives a raw count of 4 and a settled account of 1,024 mWh. The next reading includes the fraction because the meter keeps accumulating in mWh. Allocate a new prefix for each incompatible format. Unknown prefixes fail closed.
 
 The relay supplies the meter ID separately. The contract selects the signing key with `publicKey(id)`. The signature carries no independent device identity, deployment or time information. Dedicate each key to this protocol and maintain the same association across forks. See the [signed test vector](test/fixtures/account.json).
 
 ## State and keys
 
-- `account(uint64 id)` returns the whole Wh total in a uint64. Zero is the empty state. Meters must persist their account across resets and key changes. A lower total cannot reset the account.
-- `words(id / 4)` holds four uint56 accounts. Shift right by `56 * (id % 4)` and cast to uint56. The high 32 bits hold the latest key rotation or revocation block. Check `wordCount()` before calling this array getter. A uint32 slot index supports meter IDs 0 through 17,179,869,183.
+- `account(uint64 id)` returns the settled total in mWh as a uint64. No conversion is needed. The maximum signed total of 2⁶⁴ − 1 mWh settles to 2⁶⁴ − 256 mWh. Zero is the empty state. Meters must persist their account across resets and key changes. A lower total cannot reset the account.
+- `words(id / 4)` holds four uint56 accounts. Each count represents 256 mWh. Decode a lane in Solidity with `uint64(uint56(word >> (56 * (id % 4)))) << 8` to obtain mWh. Widen before shifting. The high 32 bits hold the latest key rotation or revocation block. Check `wordCount()` before calling this array getter. A uint32 slot index supports meter IDs 0 through 17,179,869,183.
 - The current M3ter NFT owner can call `setPublicKey(id,key)`. Zero revokes access. `m3terId(key)` returns the currently active ID or reverts. A signing key remains reserved for its first ID even after revocation, preventing reuse of its evidence on another ID within this deployment. Registration assumes owners associate keys honestly. The contract cannot infer which physical device belongs to an NFT.
 - Protect the account from accidental jumps. A valid excessively large total can permanently block smaller readings.
 
 ## Submission
 
-`submitReading(id,message,r,s)` accepts the nine-byte message and the two 32-byte halves of its Ed25519 signature in wire order. Anyone can pay gas. A valid reading that advances the whole Wh total changes only that lane. Repeated and lower totals revert. A successful call emits `StateCommitted` with the full updated word.
+`submitReading(id,message,r,s)` accepts the nine-byte message and the two 32-byte halves of its Ed25519 signature in wire order. Anyone can pay gas. A valid reading that advances the settled total changes only that lane. Repeated and lower totals revert. A successful call emits `StateCommitted` with the full updated word.
 
 The Solidity verifier is adapted from [mel-project/ed25519-sol](https://github.com/mel-project/ed25519-sol/tree/3b36ec8c361c8fe29e6eff10019521454f888ff5) under the bundled Apache 2.0 license. It uses internal linkage. The Rollup checks compressed point encodings and excludes small-order points. This implementation requires independent review before production use.
 
 ### Concurrent batches
 
-`commitState(uint64 anchor, bytes updates, bytes proof)` takes a recent block height and strictly ascending, unique **32-byte** records. Each record contains a big-endian uint32 slot and four packed uint56 Wh claims. Lane zero occupies the low seven bytes. A zero lane makes no claim. The contract rejects an empty batch or a record with four zero lanes.
+`commitState(uint64 anchor, bytes updates, bytes proof)` takes a recent block height and strictly ascending, unique **32-byte** records. Each record contains a big-endian uint32 slot and four packed uint56 claims in 256 mWh units. Lane zero occupies the low seven bytes. A zero lane makes no claim. The contract rejects an empty batch or a record with four zero lanes.
 
 The SP1 guest verifies the block header, Rollup account path, and one public key storage path and signature per claimed meter. It authenticates the key in `publicKey` at mapping slot 1 against the state root at the end of the anchor block. The paths stay off chain. The guest emits one Keccak-256 digest.
 
@@ -122,4 +122,4 @@ Use the SP1 program key derived from the exact guest ELF in the Prover release. 
 
 Deploy Rollup for empty genesis. ForkRollup initializes the same storage layout using a verified historical snapshot of a compatible parent. The constructor checks the parent format marker, canonical block hash, array length and sparse records. The marker alone does not establish trust in the parent's implementation. The genesis guest authenticates parent storage, including zero gaps. All records must fit one creation transaction.
 
-Only the four Wh accounts migrate. The constructor verifies the original records before clearing the parent checkpoint in storage and the event. Both `FORMAT() == 0` and `ACCOUNT_BITS() == 56` are required. Key registrations and reservations start empty. NFT owners opt in again. The parent stays live and applications select their preferred address or ENS record independently. See the [fork CLI](https://github.com/M3tering/Prover/blob/denoncer/README.md#forking-a-rollup).
+Only the four packed accounts migrate. The constructor verifies the original records before clearing the parent checkpoint in storage and the event. The parent must report `FORMAT() == 0`, `ACCOUNT_BITS() == 56` and `ACCOUNT_UNIT_MWH() == 256`. Earlier whole-Wh deployments share the first two markers. Their raw words cannot be imported unchanged. Key registrations and reservations start empty. NFT owners opt in again. The parent stays live and applications select their preferred address or ENS record independently. See the [fork CLI](https://github.com/M3tering/Prover/blob/denoncer/README.md#forking-a-rollup).

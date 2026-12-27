@@ -25,11 +25,14 @@ interface IRollup {
     function setProgramVKey(bytes32 newVKey) external;
 
     function ACCOUNT_BITS() external view returns (uint8);
+    /// @notice Number of mWh represented by one unit in a packed account.
+    function ACCOUNT_UNIT_MWH() external view returns (uint16);
     function FORMAT() external view returns (uint8);
+    /// @notice Raw word with four uint56 counts (256 mWh each) below a uint32 key checkpoint.
     function words(uint256 slot) external view returns (uint256);
     function wordCount() external view returns (uint256);
     function publicKey(uint64 id) external view returns (bytes32);
     function m3terId(bytes32 key) external view returns (uint64);
-    /// @notice Lifetime account in whole Wh. Signed inputs use mWh.
+    /// @notice Settled lifetime account in mWh, rounded down to a multiple of 256 mWh.
     function account(uint64 id) external view returns (uint64);
 }

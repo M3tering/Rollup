@@ -5,17 +5,18 @@ import {ISP1Verifier} from "./interfaces/ISP1Verifier.sol";
 
 import {Ed25519} from "./vendor/ed25519/Ed25519.sol";
 
-/// @notice One uint32 key checkpoint and four uint56 lifetime accounts in Wh per word. Lane zero is least significant.
+/// @notice One uint32 key checkpoint and four uint56 lifetime accounts in 256 mWh units per word. Lane zero is least significant.
 contract Rollup is IRollup {
     uint256[] public words;
     mapping(uint64 => bytes32) public publicKey;
     ISP1Verifier public constant VERIFIER = ISP1Verifier(0x397A5f7f3dBd538f23DE225B51f532c34448dA9B);
     // Sepolia testing only. Rebuild/re-derive this key when changing the guest.
-    bytes32 public SP1_PROGRAM_VKEY = 0x0048bb2b664f7c99d7e36e7d1371c0f66c42bc4837e66ca5a625da1013f1fc5a;
+    bytes32 public SP1_PROGRAM_VKEY = 0x00804d34d464bb9145c6a5b3eaa07b8df52229d2b7aacc051ff2dd9a797d997f;
     address public immutable VKEY_ADMIN = msg.sender;
     address public constant M3ter = 0x2c0008b6ea87802fc729A8f34B534F9D90d7Ac53;
     uint8 public constant FORMAT = 0;
     uint8 public constant ACCOUNT_BITS = 56;
+    uint16 public constant ACCOUNT_UNIT_MWH = 256;
     address private constant HISTORY = 0x0000F90827F1C53a10cb7A02335B175320002935;
     uint256 public constant MAX_SLOT = type(uint32).max;
     // ID + 1 distinguishes meter 0 from an unregistered key; zero keys are never indexed.
@@ -91,7 +92,8 @@ contract Rollup is IRollup {
         if (message.length != 9 || uint8(message[0]) != FORMAT) revert InvalidEncoding();
         bytes32 key = publicKey[id];
         if (key == 0) revert KeyNotFound();
-        uint64 total = uint64(bytes8(message[1:])) / 1000;
+        // Authenticate all nine bytes below. The upper seven account bytes encode full 256 mWh units.
+        uint56 total = uint56(bytes7(message[1:8]));
         uint256 slot = id / 4;
         uint256 shift = 56 * (id % 4);
         uint256 old = slot < words.length ? words[slot] : 0;
@@ -153,7 +155,9 @@ contract Rollup is IRollup {
 
     function account(uint64 id) external view returns (uint64) {
         uint256 slot = id / 4;
-        return slot < words.length ? uint56(words[slot] >> (56 * (id % 4))) : 0;
+        if (slot >= words.length) return 0;
+        uint56 units = uint56(words[slot] >> (56 * (id % 4)));
+        return uint64(units) << 8;
     }
 
     /// @dev Recent hashes are available from the opcode. EIP-2935 covers older anchors.

@@ -14,7 +14,10 @@ contract ForkRollup is Rollup {
 
     constructor(address parent, uint256 blockNumber, uint256 length, bytes memory records, bytes memory proof) {
         // Both the signed format and the storage layout must match.
-        if (Rollup(parent).FORMAT() != FORMAT || Rollup(parent).ACCOUNT_BITS() != ACCOUNT_BITS) {
+        if (
+            Rollup(parent).FORMAT() != FORMAT || Rollup(parent).ACCOUNT_BITS() != ACCOUNT_BITS
+                || Rollup(parent).ACCOUNT_UNIT_MWH() != ACCOUNT_UNIT_MWH
+        ) {
             revert InvalidEncoding();
         }
         bytes32 blockHash = _blockHash(blockNumber);

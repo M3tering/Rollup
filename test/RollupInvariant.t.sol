@@ -15,11 +15,11 @@ contract RollupHandler is Test {
         r = target;
     }
 
-    function update(uint8 rawMeter, uint56 wh) external {
+    function update(uint8 rawMeter, uint56 units) external {
         uint64 id = rawMeter % 32;
         uint64 slot = id / 4;
         uint256 shift = 56 * (id % 4);
-        uint64 total = wh == 0 ? 1 : wh;
+        uint64 total = units == 0 ? 1 : units;
         uint224 value = uint224(uint256(total) << shift);
         bytes32 commitment = keccak256(abi.encodePacked(block.chainid, address(r), blockhash(42), uint32(slot), value));
         r.commitState(42, abi.encodePacked(uint32(slot), value), abi.encodePacked(commitment));
@@ -46,7 +46,7 @@ contract RollupInvariantTest is StdInvariant, Test {
 
     function invariantMatchesIndependentMeterModel() public view {
         for (uint64 m; m < 32; ++m) {
-            assertEq(r.account(m), h.accounts(m));
+            assertEq(r.account(m), h.accounts(m) * 256);
         }
         assertLe(r.wordCount(), 8);
         assertEq(r.account(32), 0);

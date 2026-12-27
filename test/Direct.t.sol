@@ -11,7 +11,7 @@ contract DirectTest is Test {
     bytes message;
     bytes32 r;
     bytes32 s;
-    uint64 constant TOTAL = uint64(0xfedcba9876543210) / 1000;
+    uint64 constant UNITS = 0xfedcba98765432;
 
     function setUp() public {
         target = new Rollup();
@@ -29,10 +29,10 @@ contract DirectTest is Test {
 
     function testPermissionlessSubmissionAndReplay() public {
         vm.expectEmit(address(target));
-        emit IRollup.StateCommitted(abi.encodePacked(uint32(1), uint256(TOTAL) << 168));
+        emit IRollup.StateCommitted(abi.encodePacked(uint32(1), uint256(UNITS) << 168));
         vm.prank(address(0xBEEF));
         target.submitReading(7, message, r, s);
-        assertEq(target.account(7), TOTAL);
+        assertEq(target.account(7), 0xfedcba9876543200);
         assertEq(target.words(0), 0);
         assertEq(target.account(6), 0);
         vm.expectRevert(IRollup.InvalidUpdate.selector);
@@ -46,14 +46,14 @@ contract DirectTest is Test {
         target.commitState(
             42, updates, abi.encode(keccak256(abi.encodePacked(block.chainid, address(target), blockhash(42), updates)))
         );
-        uint224 proposed = (uint224(TOTAL - 1) << 168) | 51;
+        uint224 proposed = (uint224(UNITS - 1) << 168) | 51;
         bytes32 digest = keccak256(abi.encodePacked(block.chainid, address(target), blockhash(42), uint32(1), proposed));
         target.submitReading(7, message, r, s);
         vm.expectEmit(address(target));
-        emit IRollup.StateCommitted(abi.encodePacked(uint32(1), (uint256(TOTAL) << 168) | 51));
+        emit IRollup.StateCommitted(abi.encodePacked(uint32(1), (uint256(UNITS) << 168) | 51));
         target.commitState(42, abi.encodePacked(uint32(1), proposed), abi.encode(digest));
-        assertEq(target.account(4), 51);
-        assertEq(target.account(7), TOTAL);
+        assertEq(target.account(4), 51 * 256);
+        assertEq(target.account(7), 0xfedcba9876543200);
     }
 
     function testRejectUnauthenticatedData() public {

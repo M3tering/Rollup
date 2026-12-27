@@ -47,6 +47,12 @@ contract ForkRollupTest is Test {
         }
     }
 
+    function testRejectSameWidthWithDifferentUnits() public {
+        vm.mockCall(PARENT, abi.encodeWithSignature("ACCOUNT_UNIT_MWH()"), abi.encode(uint16(1000)));
+        vm.expectRevert();
+        this.deployChild(PARENT, BLOCK_NUMBER, 0, "", proofFor(PARENT, BLOCK_HASH, 0, ""));
+    }
+
     function testRejectLegacyNonceParent() public {
         vm.etch(PARENT, hex"");
         vm.expectRevert();
@@ -69,7 +75,7 @@ contract ForkRollupTest is Test {
         assertEq(child.words(0), 0);
         assertEq(child.words(9), 42);
         assertEq(child.words(11), 0);
-        assertEq(child.account(8), 12345);
+        assertEq(child.account(8), 12345 * 256);
         assertEq(child.publicKey(8), bytes32(0));
 
         vm.etch(child.M3ter(), address(new TestM3ter()).code);
@@ -84,7 +90,7 @@ contract ForkRollupTest is Test {
             abi.encodePacked(uint32(2), next),
             abi.encode(child.SP1_PROGRAM_VKEY(), abi.encode(digest))
         );
-        assertEq(child.account(8), 12355);
+        assertEq(child.account(8), 12355 * 256);
     }
 
     function testImportMatchesSepoliaWitness() public {
@@ -104,7 +110,7 @@ contract ForkRollupTest is Test {
         );
         assertEq(child.wordCount(), 9);
         assertEq(child.words(0), 0);
-        assertEq(child.account(32), (uint64(0x221f) << 40) | 0x429aa);
+        assertEq(child.account(32), ((uint64(0x221f) << 40) | 0x429aa) * 256);
         assertEq(child.publicKey(32), 0);
     }
 

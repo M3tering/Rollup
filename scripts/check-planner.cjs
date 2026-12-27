@@ -82,8 +82,13 @@ async function run() {
     if (updates.readUInt32BE(36*slot) !== slot ||
         w !== BigInt('0x'+updates.subarray(36*slot+4,36*slot+36).toString('hex'))) throw Error('Event mismatch')
     for (let lane=0;lane<4;lane++) {
-      const expected = BigInt('0x'+samples.actions[slot*4+lane][0].message)/1000n
+      const expected = BigInt('0x'+samples.actions[slot*4+lane][0].message)/256n
       if (BigInt.asUintN(56,w>>BigInt(56*lane)) !== expected) throw Error('Account mismatch')
+      if (slot === 0 || slot === count-1) {
+        const getter = abi.encodeFunctionData('account',[slot*4+lane])
+        const settled = BigInt(await rpc('eth_call',{to:rollup,data:getter},'latest'))
+        if (settled !== expected*256n) throw Error('Getter must return settled mWh')
+      }
     }
   }
   console.log(`Verified ${count*4} accounts, ${count} words and the merged event on Anvil`)

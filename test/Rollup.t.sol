@@ -95,7 +95,7 @@ contract RollupTest is RollupBase {
         emit IRollup.StateCommitted(abi.encodePacked(uint32(0), previous, uint32(100), uint256(1)));
         r.commitState(42, updates, proof);
         assertEq(r.words(0), previous);
-        assertEq(r.account(400), 1);
+        assertEq(r.account(400), 1 * 256);
         vm.roll(44);
         vm.setBlockhash(43, keccak256("rotation"));
         r.commitState(
@@ -129,8 +129,8 @@ contract RollupTest is RollupBase {
         commit(1, uint256(1));
         assertEq(r.wordCount(), 2);
         r.commitState(42, updates, proof);
-        assertEq(r.account(0), 1);
-        assertEq(r.account(4), 1);
+        assertEq(r.account(0), 1 * 256);
+        assertEq(r.account(4), 1 * 256);
     }
 
     function testPartiallyCoveredProofEmitsMergedWordsAndReplayIsSilent() public {
@@ -159,7 +159,7 @@ contract RollupTest is RollupBase {
         vm.expectRevert("statement mismatch");
         r.commitState(42, updates, "");
         r.commitState(42, updates, proof);
-        assertEq(r.account(0), 2);
+        assertEq(r.account(0), 2 * 256);
         assertEq(r.account(1), 0);
         assertEq(r.words(0) >> 224, 43);
     }
@@ -174,7 +174,7 @@ contract RollupTest is RollupBase {
         for (uint64 lane; lane < 4; ++lane) {
             uint64 x = uint56(a >> (56 * lane));
             uint64 y = uint56(b >> (56 * lane));
-            assertEq(r.account(lane), x > y ? x : y);
+            assertEq(r.account(lane), (x > y ? x : y) * 256);
         }
     }
 }
@@ -224,7 +224,7 @@ contract RollupEncodingTest is RollupBase {
     function testMaxSlotAndGetterBounds() public {
         commit(type(uint32).max, uint256(7) << 168);
         assertEq(r.wordCount(), uint256(1) << 32);
-        assertEq(r.account((uint64(1) << 34) - 1), 7);
+        assertEq(r.account((uint64(1) << 34) - 1), 7 * 256);
         assertEq(r.words(0), 0);
         vm.expectRevert();
         r.words(uint256(1) << 32);
@@ -243,12 +243,23 @@ contract RollupEncodingTest is RollupBase {
         assertEq(abi.decode(logs[0].data, (bytes)), abi.encodePacked(uint32(0), uint256(1), uint32(8), uint256(2)));
     }
 
+    function testGetterWidensBeforeConversionAndIgnoresCheckpoint() public {
+        assertEq(r.ACCOUNT_UNIT_MWH(), 256);
+        r.setPublicKey(0, bytes32(uint256(1)));
+        commit(0, type(uint224).max);
+        r.setPublicKey(0, bytes32(0));
+        assertEq(r.words(0) >> 224, 43);
+        for (uint64 id; id < 4; id++) {
+            assertEq(r.account(id), type(uint64).max - 255);
+        }
+    }
+
     function testFuzzPacking(uint56 accountValue, uint8 rawLane) public {
         uint64 lane = rawLane % 4;
         uint256 pair = uint256(accountValue);
         vm.assume(pair != 0);
         commit(0, pair << (56 * lane));
-        assertEq(r.account(lane), accountValue);
+        assertEq(r.account(lane), uint64(accountValue) * 256);
         assertEq(r.account((lane + 1) % 4), 0);
     }
 
@@ -256,7 +267,7 @@ contract RollupEncodingTest is RollupBase {
         uint32 slot = 0x01020304;
         commit(slot, uint256(1));
         assertEq(r.words(slot), uint256(1));
-        assertEq(r.account(uint64(slot) * 4), 1);
+        assertEq(r.account(uint64(slot) * 4), 1 * 256);
         assertEq(r.wordCount(), uint256(slot) + 1);
         vm.expectRevert(IRollup.InvalidEncoding.selector);
         r.commitState(42, abi.encodePacked(uint24(1), uint224(1)), "");
@@ -272,8 +283,8 @@ contract RollupEncodingTest is RollupBase {
         vm.setBlockhash(42, vm.parseJsonBytes32(f, ".blockHash"));
         Rollup(target)
             .commitState(42, vm.parseJsonBytes(f, ".payload"), abi.encodePacked(vm.parseJsonBytes32(f, ".commitment")));
-        assertEq(Rollup(target).account(0), 30000);
-        assertEq(Rollup(target).account(3), 99);
-        assertEq(Rollup(target).account(4), 1);
+        assertEq(Rollup(target).account(0), 30000 * 256);
+        assertEq(Rollup(target).account(3), 99840);
+        assertEq(Rollup(target).account(4), 1536);
     }
 }
