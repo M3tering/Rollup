@@ -66,16 +66,16 @@ node scripts/benchmark.cjs '[[1200,"dense","simulate",true],[1200,"overlap","sim
 
 ### Guest capacity
 
-The [SP1 6.3.1 execution test](https://github.com/M3tering/Prover/actions/runs/52117932015/job/161156213035) authenticated 4,800 distinct Ed25519 signatures against a synthetic Ethereum trie. The storage paths referenced 22,813 nodes, of which 6,573 were distinct. The guest validated the public digest against the host in about 250 seconds on the CI runner. This measures local execution. Proof generation, auction time and network fees are separate.
+The [SP1 6.3.1 execution test](https://github.com/M3tering/Prover/actions/runs/52138591928/job/161222334863) authenticated 4,800 distinct Ed25519 signatures against a synthetic Ethereum trie. The storage paths referenced 22,813 nodes, of which 6,573 were distinct. The guest validated the public digest against the host in about 179 seconds on the CI runner. This measures local execution. Proof generation, auction time and network fees are separate.
 
 | Guest workload | Cycles | PGU |
 | --- | ---: | ---: |
 | 32 signatures [before caching](https://github.com/M3tering/Prover/actions/runs/52114387233/job/161144509284) | 5,725,368 | 6,210,967 |
-| 32 signatures with caching | 4,197,876 | 4,805,280 |
-| 4,800 signatures with caching | 622,577,749 | 713,356,849 |
-| 4,800 including the Prover's 10% margin | 684,835,524 | 784,692,534 |
+| 32 signatures with caching | 4,197,748 | 4,805,116 |
+| 4,800 signatures with caching | 622,558,549 | 713,333,853 |
+| 4,800 including the Prover's 10% margin | 684,814,404 | 784,667,239 |
 
-The two billion cycle and PGU ceilings leave room for deeper key tries. Per-batch preflight measures both before a paid request. The [matching Prover release](https://github.com/M3tering/Prover/tree/c240ec5f81f5251053ba1fd9da80338cebb5d53a/release) pins the ELF and verification key.
+The two billion cycle and PGU ceilings leave room for deeper key tries. Per-batch preflight measures both before a paid request. The [matching Prover release](https://github.com/M3tering/Prover/tree/881b1fe4e9ccb9f3bdc8efb33189490bb300724c/release) pins the ELF and verification key.
 
 ### What a real verifier adds
 
