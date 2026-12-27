@@ -54,7 +54,28 @@ The [Sepolia measurements](benchmarks/sepolia.jsonl) use block 12,423,290, a 200
 
 With 1.5M regular gas reserved for verification and fixed costs on top of the simulation, 1,116 overlapping or 1,118 fully advancing existing words fit. For all-fresh writes, extrapolating from 200 words adds 10,111 regular gas for array growth. This gives about 1,117 fresh words and roughly 126M total gas with that reserve. The endpoint stopped at 50M, so large fresh batches remain projections. The Prover uses 20% headroom and conservative admission of **891 words** of either kind before RPC, SP1 and fee constraints.
 
-After building, run `RPC_URL=... node scripts/benchmark.cjs` with ethers v6 installed. For a boundary check pass e.g. `'[[1226],[1227],[357,"fresh","estimate"]]'`. Expected gas-limit errors mark the failing side. Use `BLOCK=0xbd907a` with an archive RPC to repeat the recorded block.
+### What a real verifier adds
+
+Replaying a [previous Sepolia proof](https://sepolia.etherscan.io/tx/0xbee788bf3711adb7184eeb06b8b304841d907bf1ecf434ae6644c544cff555ce) on the same Groth16 gateway route cost 229,402 gas inside a test relay, versus 3,053 for the digest check. Adding the difference of 226,349 gas to the batch simulations gives these **estimated** limits with no safety margin. This calibration uses a different guest with the same public-value and proof sizes. A different verifier, anchor age, slot pattern or calldata distribution can shift the boundary.
+
+| Workload | Estimated words | Claims at four per word | Estimated total gas |
+| --- | ---: | ---: | ---: |
+| Existing, all advance | 1,211 | 4,844 | 16,770,383 |
+| Existing, three higher lanes kept | 1,209 | 4,836 | 16,764,897 |
+| Fresh, including initial array growth | 1,210 | 4,840 | 135,347,990 |
+
+The fresh estimate takes 16,530,410 regular gas from a 1,210-word existing batch, adds 10,111 for array growth and 226,349 for verification, then adds 97,920 state gas for each of 1,211 slots. The 200M block budget can accommodate this projection. Smaller block or RPC budgets may bind first. These figures describe Ethereum capacity, independent of how many signatures and trie paths a prover can process.
+
+At a fixed 128 words, the [previous contract](https://github.com/M3tering/Rollup/tree/db1a07f) and the new layout gave the following results with the same digest check and nonzero proof calldata. Fresh cases start with an empty array.
+
+| Word type | Claims per word | Previous gas | New gas | Saved |
+| --- | ---: | ---: | ---: | ---: |
+| Existing | 4 | 2,929,847 | 1,774,075 | 39.4% |
+| Existing | 1 | 2,060,855 | 1,744,123 | 15.4% |
+| Fresh | 4 | 15,571,638 | 14,415,866 | 7.4% |
+| Fresh | 1 | 14,700,342 | 14,383,610 | 2.2% |
+
+After building, run `RPC_URL=... node scripts/benchmark.cjs` with ethers v6 installed. For a boundary check pass e.g. `'[[1226],[1227],[357,"fresh","estimate"]]'`. Expected gas-limit errors mark the failing side. Use `BLOCK=0xbd907a` with an archive RPC to repeat the recorded block. The `sparse` and `fresh-sparse` cases claim only lane zero. Run `RPC_URL=... node scripts/verifier-gas.cjs` to reproduce the verification adjustment.
 
 ## Development
 
@@ -63,6 +84,14 @@ forge soldeer install
 forge build --sizes
 forge test
 ```
+
+For a cross-repository check, place the matching Prover checkout beside this repository, build its debug host with `cargo build --locked -p m3tering-prover`, and install ethers v6 or use the Prover services dependencies. With Anvil on your PATH, run the following from the Rollup root.
+
+```sh
+NODE_PATH=../Prover/services/node_modules node scripts/check-planner.cjs
+```
+
+This starts a private chain and checks 68 signed readings across two EIP-1186 requests, the Rust planner, the Solidity digest, all account lanes and the emitted words. It uses a digest-checking mock verifier and requires no credentials or proof purchase.
 
 Use the SP1 program key derived from the exact guest ELF in the Prover release. Batch tests use a mock verifier and a Rust-generated statement. Direct tests execute the Solidity verifier. The Sepolia-only key setter gives the deployer control over the proof rules on that testnet. Review the verifier, M3ter address and guest key before deploying.
 

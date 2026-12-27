@@ -18,14 +18,15 @@ async function rpc(method,params) {
 async function test(head,n,scenario='overlap',method='simulate'){
   const anchor=Number(head.number)-1
   const pack=a=>[...a].reverse().map(x=>toBeHex(x,7).slice(2)).join('')
-  const hi=2n**56n-1n
-  const fresh=scenario==='fresh'
+  const hi=2n**54n-1n // all seven bytes nonzero and reachable from a uint64 mWh reading
+  const fresh=scenario.startsWith('fresh')
   const state={[word(0)]:word(fresh?0:n),[word(2)]:word(1)}
   let payload='0x', expected='0x'
   for(let i=0;i<n;i++){
     const slot=toBeHex(i,4).slice(2)
-    const prev=scenario==='overlap'?[hi-2n,hi,hi,hi]:[1n,2n,3n,4n]
+    const prev=fresh?[0n,0n,0n,0n]:scenario==='overlap'?[hi-2n,hi,hi,hi]:[1n,2n,3n,4n]
     const claims=Array(4).fill(hi-1n)
+    if(scenario.endsWith('sparse'))claims.fill(0n,1)
     const cp=fresh?0:scenario==='mixed'&&i%2?anchor+1:anchor-1
     const meta=toBeHex(cp,4).slice(2)
     if(!fresh)state[word(base+BigInt(i))]='0x'+meta+pack(prev)
