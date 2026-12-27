@@ -15,7 +15,7 @@ async function rpc(method,params) {
   if(error)throw Error(error.message.slice(0,125))
   return result
 }
-async function test(head,n,scenario='overlap',method='simulate'){
+async function test(head,n,scenario='overlap',method='simulate',reserve=false){
   const anchor=Number(head.number)-1
   const pack=a=>[...a].reverse().map(x=>toBeHex(x,7).slice(2)).join('')
   const hi=2n**54n-1n // all seven bytes nonzero and reachable from a uint64 mWh reading
@@ -35,8 +35,10 @@ async function test(head,n,scenario='overlap',method='simulate'){
   }
   const hash=keccak256(concat([word(11155111),target,head.parentHash,payload]))
   const data=iface.encodeFunctionData('commitState',[anchor,payload,'0x'+'ff'.repeat(356)])
-  const stateOverrides={[target]:{code,stateDiff:state},[verifier]:{code:check(hash)}}
-  const tx={to:target,gas:toQuantity(fresh?128000000:16777216),data}
+  // Same read-only 10,000-iteration verifier allowance as the Prover's gas admission.
+  const verifierCode=reserve?'0x6127105b60019003806003575000':check(hash)
+  const stateOverrides={[target]:{code,stateDiff:state},[verifier]:{code:verifierCode}}
+  const tx={to:target,gas:toQuantity(reserve?170000000:fresh?128000000:16777216),data}
   if(method==='estimate')return Number(await rpc('eth_estimateGas',[tx,head.number,stateOverrides]))
   const [block]=await rpc('eth_simulateV1',[{blockStateCalls:[{stateOverrides,calls:[tx]}],validation:false},head.number])
   const [out]=block.calls

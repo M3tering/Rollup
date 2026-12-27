@@ -52,7 +52,17 @@ The [Sepolia measurements](benchmarks/sepolia.jsonl) use block 12,423,290, a 200
 | Existing, three kept, mock ceiling | 16,771,069 | 1,226 | 4,904 |
 | Existing, all advance, mock ceiling | 16,776,257 | 1,228 | 4,912 |
 
-With 1.5M regular gas reserved for verification and fixed costs on top of the simulation, 1,116 overlapping or 1,118 fully advancing existing words fit. For all-fresh writes, extrapolating from 200 words adds 10,111 regular gas for array growth. This gives about 1,117 fresh words and roughly 126M total gas with that reserve. The endpoint stopped at 50M, so large fresh batches remain projections. The Prover uses 20% headroom and conservative admission of **891 words** of either kind before RPC, SP1 and fee constraints.
+### Operating target
+
+The [Prover](https://github.com/M3tering/Prover/tree/denoncer) targets **1,200 words or up to 4,800 signatures**. It budgets 325,000 regular gas plus 13,700 per word. It adds 20% to total gas for funding and the transaction gas limit. The regular gas cap applies separately.
+
+We repeated the simulation at Sepolia block 12,423,470. With the digest check, 1,200 fully advancing words used 16,393,578 regular gas. Keeping three higher lanes per word used 16,415,178. The Prover tests the execution cap before requesting a proof by substituting a 260,000-gas loop for the verifier in a read-only simulation. The same workloads with that loop used **16,653,557** and **16,675,157** gas. The loop models cost only. The transaction always calls the real verifier.
+
+The 170M default total budget accommodates the projected 1,200 fresh writes with headroom on a sufficiently large block and RPC. A 50M RPC ceiling limited this test to **366 fresh words** after live estimation, residual allowance and headroom. The fourth benchmark argument enables the loop. A configured Sepolia RPC and ethers v6 are required.
+
+```sh
+node scripts/benchmark.cjs '[[1200,"dense","simulate",true],[1200,"overlap","simulate",true],[366,"fresh","estimate",true]]'
+```
 
 ### What a real verifier adds
 

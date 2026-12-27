@@ -11,7 +11,7 @@ contract Rollup is IRollup {
     mapping(uint64 => bytes32) public publicKey;
     ISP1Verifier public constant VERIFIER = ISP1Verifier(0x397A5f7f3dBd538f23DE225B51f532c34448dA9B);
     // Sepolia testing only. Rebuild/re-derive this key when changing the guest.
-    bytes32 public SP1_PROGRAM_VKEY = 0x00da63cfff06011e4516641afb80926abda74a0b317486d41e53211bad5bc192;
+    bytes32 public SP1_PROGRAM_VKEY = 0x0048bb2b664f7c99d7e36e7d1371c0f66c42bc4837e66ca5a625da1013f1fc5a;
     address public immutable VKEY_ADMIN = msg.sender;
     address public constant M3ter = 0x2c0008b6ea87802fc729A8f34B534F9D90d7Ac53;
     uint8 public constant FORMAT = 0;

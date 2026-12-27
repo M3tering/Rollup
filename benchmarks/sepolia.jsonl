@@ -58,3 +58,13 @@
 {"args":[1228,"sparse"],"gas":16488905}
 {"args":[1235,"sparse"],"gas":16582936}
 {"block":12423290,"txHash":"0xbee788bf3711adb7184eeb06b8b304841d907bf1ecf434ae6644c544cff555ce","real":229402,"mock":3053,"marginal":226349}
+{"block":12423470,"gasLimit":199803546}
+{"args":[1200,"dense"],"gas":16393578}
+{"args":[1200],"gas":16415178}
+{"args":[1200,"dense","simulate",true],"gas":16653557}
+{"args":[1200,"overlap","simulate",true],"gas":16675157}
+{"args":[1200,"overlap","estimate",true],"gas":16808667}
+{"args":[365,"fresh","estimate",true],"gas":41437267}
+{"args":[366,"fresh","estimate",true],"gas":41549664}
+{"args":[367,"fresh","estimate",true],"gas":41662061}
+{"args":[368,"fresh","estimate",true],"gas":41774446}
