@@ -64,6 +64,19 @@ The 170M default total budget accommodates the projected 1,200 fresh writes with
 node scripts/benchmark.cjs '[[1200,"dense","simulate",true],[1200,"overlap","simulate",true],[366,"fresh","estimate",true]]'
 ```
 
+### Guest capacity
+
+The [SP1 6.3.1 execution test](https://github.com/M3tering/Prover/actions/runs/52117932015/job/161156213035) authenticated 4,800 distinct Ed25519 signatures against a synthetic Ethereum trie. The storage paths referenced 22,813 nodes, of which 6,573 were distinct. The guest validated the public digest against the host in about 250 seconds on the CI runner. This measures local execution. Proof generation, auction time and network fees are separate.
+
+| Guest workload | Cycles | PGU |
+| --- | ---: | ---: |
+| 32 signatures [before caching](https://github.com/M3tering/Prover/actions/runs/52114387233/job/161144509284) | 5,725,368 | 6,210,967 |
+| 32 signatures with caching | 4,197,876 | 4,805,280 |
+| 4,800 signatures with caching | 622,577,749 | 713,356,849 |
+| 4,800 including the Prover's 10% margin | 684,835,524 | 784,692,534 |
+
+The two billion cycle and PGU ceilings leave room for deeper key tries. Per-batch preflight measures both before a paid request. The [matching Prover release](https://github.com/M3tering/Prover/tree/c240ec5f81f5251053ba1fd9da80338cebb5d53a/release) pins the ELF and verification key.
+
 ### What a real verifier adds
 
 Replaying a [previous Sepolia proof](https://sepolia.etherscan.io/tx/0xbee788bf3711adb7184eeb06b8b304841d907bf1ecf434ae6644c544cff555ce) on the same Groth16 gateway route cost 229,402 gas inside a test relay, versus 3,053 for the digest check. Adding the difference of 226,349 gas to the batch simulations gives these **estimated** limits with no safety margin. This calibration uses a different guest with the same public-value and proof sizes. A different verifier, anchor age, slot pattern or calldata distribution can shift the boundary.
@@ -101,7 +114,7 @@ For a cross-repository check, place the matching Prover checkout beside this rep
 NODE_PATH=../Prover/services/node_modules node scripts/check-planner.cjs
 ```
 
-This starts a private chain and checks 68 signed readings across two EIP-1186 requests, the Rust planner, the Solidity digest, all account lanes and the emitted words. It uses a digest-checking mock verifier and requires no credentials or proof purchase.
+This starts a private chain and checks 68 signed readings across two EIP-1186 requests, the Rust planner, the Solidity digest, all account lanes and the emitted words. Append `--capacity` to check 4,800 meters across 75 proof requests with 1,200 existing words. Both tests run on Osaka Anvil with a digest-checking mock verifier and require no credentials or proof purchase. Use the Sepolia benchmark for repriced gas and the [Prover guest workflow](https://github.com/M3tering/Prover/blob/denoncer/.github/workflows/guest.yml) for SP1 execution.
 
 Use the SP1 program key derived from the exact guest ELF in the Prover release. Batch tests use a mock verifier and a Rust-generated statement. Direct tests execute the Solidity verifier. The Sepolia-only key setter gives the deployer control over the proof rules on that testnet. Review the verifier, M3ter address and guest key before deploying.
 

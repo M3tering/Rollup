@@ -1,5 +1,6 @@
 // Cross-repository check on a private Anvil. Requires a sibling Prover checkout.
-const { spawn, execFileSync } = require('node:child_process')
+const { spawn, execFile } = require('node:child_process')
+const execute = require('node:util').promisify(execFile)
 const fs = require('node:fs')
 const path = require('node:path')
 const os = require('node:os')
@@ -36,11 +37,22 @@ async function run() {
   for (let i=0;i<100 && !url;i++) await delay(100)
   if (!url) throw Error('Local Anvil did not start')
   const [from] = await rpc('eth_accounts')
-  // 68 keys span two proof requests. The synthetic identities exist only in Anvil.
-  const count = 17
-  const samples = JSON.parse(execFileSync(process.execPath,[path.join(prover,'ops/account-fixture.cjs'),count,4]))
+  // Default covers two proof requests. Capacity mode covers 75.
+  const capacity = process.argv.includes('--capacity')
+  const count = capacity ? 1200 : 17
+  const fixture = await execute(process.execPath,[path.join(prover,'ops/account-fixture.cjs'),count,4],
+    {maxBuffer: 4 * 1024 * 1024})
+  const samples = JSON.parse(fixture.stdout)
   await rpc('anvil_setCode',rollup,artifact.deployedBytecode.object)
   await rpc('anvil_setCode',verifier,verifierArtifact.deployedBytecode.object)
+  if (capacity) {
+    // Pre-seed existing words. This tests the split-budget planner and storage
+    // results on Osaka. Only the Sepolia benchmark measures repriced gas.
+    await rpc('anvil_setStorageAt',rollup,word(0),word(count))
+    const base = BigInt(keccak256(word(0)))
+    for (let slot = 0; slot < count; slot++)
+      await rpc('anvil_setStorageAt',rollup,word(base+BigInt(slot)),word(1))
+  }
   for (const id of Object.keys(samples.actions)) {
     const key = samples.keys[Math.floor(id/4)][id%4]
     await rpc('anvil_setStorageAt',rollup,keccak256(concat([word(id),word(1)])),key)
@@ -48,8 +60,10 @@ async function run() {
   await rpc('anvil_mine','0x60')
   const file = path.join(out,'actions.json')
   fs.writeFileSync(file,JSON.stringify(samples.actions))
-  const env = {RPC_URL:url,ACTIONS_FILE:file,OUTPUT_DIR:out,ROLLUP_ADDRESS:rollup,CHAIN_ID:'11155111',GAS_SCHEDULE:'current'}
-  execFileSync(host,['plan'],{env,stdio:'inherit',timeout:90000})
+  const env = {RPC_URL:url,ACTIONS_FILE:file,OUTPUT_DIR:out,ROLLUP_ADDRESS:rollup,CHAIN_ID:'11155111',GAS_SCHEDULE:capacity?'glamsterdam-model':'current'}
+  // Keep the event loop draining Anvil logs during the planner's RPC calls.
+  const plan = await execute(host,['plan'],{env,timeout:capacity?600000:90000})
+  process.stdout.write(plan.stdout)
   const {public_values,payload} = require(path.join(out,'transition.json'))
   const input = require(path.join(out,'input.json'))
   const data = abi.encodeFunctionData('commitState',[input.anchor.number,Buffer.from(payload),public_values])
@@ -72,7 +86,7 @@ async function run() {
       if (BigInt.asUintN(56,w>>BigInt(56*lane)) !== expected) throw Error('Account mismatch')
     }
   }
-  console.log('Verified 68 accounts, 17 words and the merged event on Anvil')
+  console.log(`Verified ${count*4} accounts, ${count} words and the merged event on Anvil`)
 }
 run().catch(error=>{console.error(error.message);process.exitCode=1}).finally(()=>{
   anvil.kill()
