@@ -13,13 +13,7 @@ contract ForkRollup is Rollup {
     bytes32 private constant GENESIS_VKEY = 0x00c6240dbacc3ac6c03ac2c2d56e5e2f888ec540c0811417d433445926a1582b;
 
     constructor(address parent, uint256 blockNumber, uint256 length, bytes memory records, bytes memory proof) {
-        // Both the signed format and the storage layout must match.
-        if (
-            Rollup(parent).FORMAT() != FORMAT || Rollup(parent).ACCOUNT_BITS() != ACCOUNT_BITS
-                || Rollup(parent).ACCOUNT_UNIT_MWH() != ACCOUNT_UNIT_MWH
-        ) {
-            revert InvalidEncoding();
-        }
+        // Genesis authenticates historical bytes. The parent has no role in the child's rules.
         bytes32 blockHash = _blockHash(blockNumber);
         if (blockHash == 0) revert InvalidForkBlock();
         VERIFIER.verifyProof(GENESIS_VKEY, abi.encode(parent, blockHash, length, keccak256(records)), proof);

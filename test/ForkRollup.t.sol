@@ -47,16 +47,23 @@ contract ForkRollupTest is Test {
         }
     }
 
-    function testRejectSameWidthWithDifferentUnits() public {
+    function testForkAcceptsDifferentParentRulesWithoutRescaling() public {
+        vm.mockCall(PARENT, abi.encodeWithSignature("FORMAT()"), abi.encode(uint8(42)));
+        vm.mockCall(PARENT, abi.encodeWithSignature("ACCOUNT_BITS()"), abi.encode(uint8(64)));
         vm.mockCall(PARENT, abi.encodeWithSignature("ACCOUNT_UNIT_MWH()"), abi.encode(uint16(1000)));
-        vm.expectRevert();
-        this.deployChild(PARENT, BLOCK_NUMBER, 0, "", proofFor(PARENT, BLOCK_HASH, 0, ""));
+        bytes memory records = abi.encodePacked(uint32(0), (uint256(19) << 224) | 100);
+        ForkRollup child = this.deployChild(PARENT, BLOCK_NUMBER, 1, records, proofFor(PARENT, BLOCK_HASH, 1, records));
+        assertEq(child.words(0), 100);
+        assertEq(child.account(0), 25_600);
+        assertEq(child.publicKey(0), bytes32(0));
     }
 
-    function testRejectLegacyNonceParent() public {
-        vm.etch(PARENT, hex"");
-        vm.expectRevert();
-        this.deployChild(PARENT, BLOCK_NUMBER, 0, "", "");
+    function testForkDoesNotRequireLiveParentInterface() public {
+        // Revert every call to the parent. Only the historical snapshot matters.
+        vm.etch(PARENT, hex"60006000fd");
+        bytes memory records = abi.encodePacked(uint32(0), WORD);
+        ForkRollup child = this.deployChild(PARENT, BLOCK_NUMBER, 1, records, proofFor(PARENT, BLOCK_HASH, 1, records));
+        assertEq(child.words(0), WORD);
     }
 
     function proofFor(address parent, bytes32 hash, uint256 length, bytes memory records)
@@ -100,7 +107,6 @@ contract ForkRollupTest is Test {
         vm.setBlockhash(height, vm.parseJsonBytes32(fixture, ".blockHash"));
         bytes memory records = vm.parseJsonBytes(fixture, ".records");
         // This historical fixture tests byte preservation only. Its original parent predates format 0.
-        vm.etch(vm.parseJsonAddress(fixture, ".parent"), address(config).code);
         ForkRollup child = this.deployChild(
             vm.parseJsonAddress(fixture, ".parent"),
             height,
