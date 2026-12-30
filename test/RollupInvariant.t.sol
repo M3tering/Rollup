@@ -7,28 +7,23 @@ import {TestM3ter, TestVerifier} from "./Rollup.t.sol";
 
 contract RollupHandler is Test {
     Rollup public r;
-    uint40[32] public accounts;
-    uint24[32] public nonces;
+    uint64[32] public accounts;
+
     uint256 public commits;
 
     constructor(Rollup target) {
         r = target;
     }
 
-    function update(uint8 rawMeter, uint16 mwh) external {
+    function update(uint8 rawMeter, uint56 units) external {
         uint64 id = rawMeter % 32;
         uint64 slot = id / 4;
-        uint256 old = (slot < r.wordCount() ? r.words(slot) : 0);
-        uint256 shift = 64 * (id % 4);
-        uint40 wh = accounts[id] + uint40(mwh / 1000);
-        uint24 nonce = nonces[id] + 1;
-        uint256 value =
-            (old & ~(uint256(type(uint64).max) << shift)) | ((uint256(wh) | (uint256(nonce) << 40)) << shift);
-        bytes32 keyHash = keccak256(abi.encode(bytes32(0), bytes32(0), bytes32(0), bytes32(0)));
-        bytes32 commitment = keccak256(abi.encodePacked(block.chainid, address(r), uint32(slot), old, value, keyHash));
-        r.commitState(abi.encodePacked(uint32(slot), value), abi.encodePacked(commitment));
-        accounts[id] = wh;
-        nonces[id] = nonce;
+        uint256 shift = 56 * (id % 4);
+        uint64 total = units == 0 ? 1 : units;
+        uint224 value = uint224(uint256(total) << shift);
+        bytes32 commitment = keccak256(abi.encodePacked(block.chainid, address(r), blockhash(42), uint32(slot), value));
+        r.commitState(42, abi.encodePacked(uint32(slot), value), abi.encodePacked(commitment));
+        if (total > accounts[id]) accounts[id] = total;
         ++commits;
     }
 }
@@ -38,6 +33,8 @@ contract RollupInvariantTest is StdInvariant, Test {
     RollupHandler h;
 
     function setUp() public {
+        vm.roll(43);
+        vm.setBlockhash(42, keccak256("fixture"));
         r = new Rollup();
         vm.etch(address(r.VERIFIER()), address(new TestVerifier()).code);
         h = new RollupHandler(r);
@@ -49,8 +46,7 @@ contract RollupInvariantTest is StdInvariant, Test {
 
     function invariantMatchesIndependentMeterModel() public view {
         for (uint64 m; m < 32; ++m) {
-            assertEq(r.account(m), h.accounts(m));
-            assertEq(r.nonce(m), h.nonces(m));
+            assertEq(r.account(m), h.accounts(m) * 256);
         }
         assertLe(r.wordCount(), 8);
         assertEq(r.account(32), 0);

@@ -1,0 +1,70 @@
+{"block":12423290,"gasLimit":200000000}
+{"args":[4,"mixed"],"gas":66794}
+{"args":[891,"dense"],"gas":12174432}
+{"args":[891],"gas":12190470}
+{"args":[100,"fresh"],"gas":11293318}
+{"args":[200,"fresh"],"gas":22445770}
+{"args":[891,"fresh"],"error":"out of gas: gas required exceeds: 50000000"}
+{"args":[891,"fresh","estimate"],"error":"out of gas: gas required exceeds: 50000000"}
+{"args":[400,"fresh","estimate"],"gas":45110254}
+{"args":[450,"fresh","estimate"],"error":"out of gas: gas required exceeds: 50000000"}
+{"args":[891,"overlap","estimate"],"gas":12288387}
+{"args":[1115],"gas":15252776}
+{"args":[1116],"gas":15266420}
+{"args":[1220],"gas":16688920}
+{"args":[1225],"gas":16757426}
+{"block":12423290,"gasLimit":200000000}
+{"args":[1226],"gas":16771069}
+{"args":[1227],"error":"out of gas: gas required exceeds: 16777216"}
+{"args":[445,"fresh"],"gas":49773723}
+{"args":[446,"fresh"],"gas":49885239}
+{"args":[447,"fresh"],"gas":49996754}
+{"args":[446,"fresh","estimate"],"gas":50000000}
+{"args":[891,"dense","estimate"],"gas":12272222}
+{"args":[900,"fresh","estimate"],"error":"out of gas: gas required exceeds: 50000000"}
+{"args":[890],"gas":12176840}
+{"args":[890,"dense"],"gas":12160820}
+{"args":[200],"gas":2757339}
+{"args":[200,"dense"],"gas":2753739}
+{"block":12423290,"gasLimit":200000000}
+{"args":[1117],"gas":15280071}
+{"args":[1118,"dense"],"gas":15273586}
+{"args":[1119,"dense"],"gas":15287206}
+{"args":[1117,"dense"],"gas":15259965}
+{"args":[1228,"dense"],"gas":16776257}
+{"args":[1229,"dense"],"error":"out of gas: gas required exceeds: 16777216"}
+{"args":[357,"fresh","estimate"],"gas":40275769}
+{"args":[356,"fresh","estimate"],"gas":40163360}
+{"args":[355,"fresh","estimate"],"gas":40050968}
+{"args":[354,"fresh","estimate"],"gas":39938571}
+{"args":[353,"fresh","estimate"],"gas":39826175}
+{"args":[352,"fresh","estimate"],"gas":39713495}
+{"args":[357,"fresh"],"gas":39957479}
+{"block":12423290,"gasLimit":200000000}
+{"args":[128,"dense"],"gas":1774075}
+{"args":[128,"sparse"],"gas":1744123}
+{"args":[128,"fresh"],"gas":14415866}
+{"args":[128,"fresh-sparse"],"gas":14383610}
+{"args":[515],"gas":7054816}
+{"args":[515,"dense"],"gas":7045546}
+{"args":[515,"sparse"],"gas":6925036}
+{"args":[1209],"gas":16538548}
+{"args":[1210],"gas":16552190}
+{"args":[1210,"dense"],"gas":16530410}
+{"args":[1211,"dense"],"gas":16544034}
+{"args":[1212,"dense"],"gas":16557665}
+{"args":[891,"dense"],"gas":12174432}
+{"args":[891,"sparse"],"gas":11965938}
+{"args":[1228,"sparse"],"gas":16488905}
+{"args":[1235,"sparse"],"gas":16582936}
+{"block":12423290,"txHash":"0xbee788bf3711adb7184eeb06b8b304841d907bf1ecf434ae6644c544cff555ce","real":229402,"mock":3053,"marginal":226349}
+{"block":12423470,"gasLimit":199803546}
+{"args":[1200,"dense"],"gas":16393578}
+{"args":[1200],"gas":16415178}
+{"args":[1200,"dense","simulate",true],"gas":16653557}
+{"args":[1200,"overlap","simulate",true],"gas":16675157}
+{"args":[1200,"overlap","estimate",true],"gas":16808667}
+{"args":[365,"fresh","estimate",true],"gas":41437267}
+{"args":[366,"fresh","estimate",true],"gas":41549664}
+{"args":[367,"fresh","estimate",true],"gas":41662061}
+{"args":[368,"fresh","estimate",true],"gas":41774446}

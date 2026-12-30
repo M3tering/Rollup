@@ -3,54 +3,79 @@ pragma solidity ^0.8.37;
 import {IRollup, IM3ter} from "./interfaces/IRollup.sol";
 import {ISP1Verifier} from "./interfaces/ISP1Verifier.sol";
 
-/// @notice Four uint40 Wh accounts / uint24 nonces per word; full owner-controlled keys.
+import {Ed25519} from "./vendor/ed25519/Ed25519.sol";
+
+/// @notice One uint32 key checkpoint and four uint56 lifetime accounts in 256 mWh units per word. Lane zero is least significant.
 contract Rollup is IRollup {
     uint256[] public words;
     mapping(uint64 => bytes32) public publicKey;
     ISP1Verifier public constant VERIFIER = ISP1Verifier(0x397A5f7f3dBd538f23DE225B51f532c34448dA9B);
     // Sepolia testing only. Rebuild/re-derive this key when changing the guest.
-    bytes32 public SP1_PROGRAM_VKEY = 0x00d7ccad99253ce7ee8b85917c04d23c3685645613492931c9ad82efecefe06d;
+    bytes32 public SP1_PROGRAM_VKEY = 0x00804d34d464bb9145c6a5b3eaa07b8df52229d2b7aacc051ff2dd9a797d997f;
     address public immutable VKEY_ADMIN = msg.sender;
     address public constant M3ter = 0x2c0008b6ea87802fc729A8f34B534F9D90d7Ac53;
+    uint8 public constant FORMAT = 0;
+    uint8 public constant ACCOUNT_BITS = 56;
+    uint16 public constant ACCOUNT_UNIT_MWH = 256;
+    address private constant HISTORY = 0x0000F90827F1C53a10cb7A02335B175320002935;
     uint256 public constant MAX_SLOT = type(uint32).max;
-    // ID + 1 distinguishes meter 0 from an unregistered key; zero keys are never indexed.
+    // Permanent per deployment, including retired keys. ID + 1 leaves zero for unknown keys.
     mapping(bytes32 => uint64) private _m3terIdPlusOne;
 
-    /// @dev Records: uint32 slot (BE), uint256 new value (BE), strictly ascending.
-    /// Transcript: chainId(32), this(20), then slot(4), old(32), new(32), usedKeysHash(32).
+    /// @dev Records: uint32 slot (BE), uint224 claims (BE), strictly ascending.
+    /// Transcript: chainId(32), this(20), anchorHash(32), then the raw records.
     /// Verification is STATICCALL; failure atomically rolls back provisional writes.
-    function commitState(bytes calldata updates, bytes calldata proof) external {
-        if (updates.length == 0 || updates.length % 36 != 0) revert InvalidEncoding();
-        uint256 count = updates.length / 36;
-        bytes memory transcript = new bytes(52 + 100 * count);
+
+    function commitState(uint64 anchor, bytes calldata updates, bytes calldata proof) external {
+        if (updates.length == 0 || updates.length % 32 != 0) revert InvalidEncoding();
+        bytes32 anchorHash = _blockHash(anchor);
+        if (anchorHash == bytes32(0)) revert InvalidUpdate();
+        uint256 count = updates.length / 32;
+        bytes memory transcript = abi.encodePacked(block.chainid, address(this), anchorHash, updates);
+        bytes memory applied = new bytes(count * 36);
         uint256 baseSlot;
         assembly ("memory-safe") {
-            mstore(add(transcript, 32), chainid())
-            mstore(add(transcript, 64), shl(96, address()))
             mstore(0, words.slot)
             baseSlot := keccak256(0, 32)
         }
+        bool advanced;
         uint256 previous;
         for (uint256 i; i < count; ++i) {
             uint256 slot;
             uint256 value;
             uint256 old;
             assembly ("memory-safe") {
-                let record := add(updates.offset, mul(i, 36))
+                let record := add(updates.offset, mul(i, 32))
                 slot := shr(224, calldataload(record))
-                value := calldataload(add(record, 4))
+                value := and(calldataload(record), shr(32, not(0)))
                 old := sload(add(baseSlot, slot))
             }
-            if ((i != 0 && slot <= previous) || value <= old) revert InvalidUpdate();
+            if ((i != 0 && slot <= previous) || value == 0) revert InvalidUpdate();
             previous = slot;
-            bytes32 keysHash = _keysHash(slot, old ^ value);
             assembly ("memory-safe") {
-                let dest := add(add(transcript, 84), mul(i, 100))
-                mstore(dest, shl(224, slot))
-                mstore(add(dest, 4), old)
-                mstore(add(dest, 36), value)
-                mstore(add(dest, 68), keysHash)
-                sstore(add(baseSlot, slot), value)
+                mstore(add(add(applied, 32), mul(i, 36)), shl(224, slot))
+                // The header authenticates end-of-block state. Equality is safe.
+                switch gt(shr(224, old), anchor)
+                case 1 { value := old }
+                default {
+                    value := or(value, shl(224, shr(224, old)))
+                    // Select the larger account independently in each lane.
+                    let mask := 0xffffffffffffff
+                    let keep := 0
+                    if gt(and(old, mask), and(value, mask)) { keep := mask }
+                    mask := shl(56, mask)
+                    if gt(and(old, mask), and(value, mask)) { keep := or(keep, mask) }
+                    mask := shl(56, mask)
+                    if gt(and(old, mask), and(value, mask)) { keep := or(keep, mask) }
+                    mask := shl(56, mask)
+                    if gt(and(old, mask), and(value, mask)) { keep := or(keep, mask) }
+                    value := xor(value, and(xor(value, old), keep))
+                }
+                mstore(add(add(applied, 36), mul(i, 36)), value)
+                if iszero(eq(value, old)) {
+                    advanced := 1
+                    sstore(add(baseSlot, slot), value)
+                }
             }
         }
         if (previous >= words.length) {
@@ -58,7 +83,30 @@ contract Rollup is IRollup {
         }
         // ISP1Verifier declares verifyProof view: compiler emits STATICCALL, with a code-existence check.
         VERIFIER.verifyProof(SP1_PROGRAM_VKEY, abi.encodePacked(keccak256(transcript)), proof);
-        emit StateCommitted(updates);
+        if (advanced) emit StateCommitted(applied);
+    }
+
+    /// @notice Any relayer can submit the signed lifetime account without an SP1 proof.
+    function submitReading(uint64 id, bytes calldata message, bytes32 r, bytes32 s) external {
+        if (id / 4 > MAX_SLOT) revert InvalidUpdate();
+        if (message.length != 9 || uint8(message[0]) != FORMAT) revert InvalidEncoding();
+        bytes32 key = publicKey[id];
+        if (key == 0) revert KeyNotFound();
+        // Authenticate all nine bytes below. The upper seven account bytes encode full 256 mWh units.
+        uint56 total = uint56(bytes7(message[1:8]));
+        uint256 slot = id / 4;
+        uint256 shift = 56 * (id % 4);
+        uint256 old = slot < words.length ? words[slot] : 0;
+        if (total <= uint56(old >> shift)) revert InvalidUpdate();
+        if (!_validEncoding(key) || !_validEncoding(r) || !Ed25519.verify(key, r, s, message)) {
+            revert InvalidSignature();
+        }
+        uint256 updated = (old & ~(uint256(type(uint56).max) << shift)) | (uint256(total) << shift);
+        if (slot >= words.length) {
+            assembly ("memory-safe") { sstore(words.slot, add(slot, 1)) }
+        }
+        words[slot] = updated;
+        emit StateCommitted(abi.encodePacked(uint32(slot), updated));
     }
 
     function setPublicKey(uint64 id, bytes32 key) external {
@@ -67,11 +115,20 @@ contract Rollup is IRollup {
         bytes32 previousKey = publicKey[id];
         if (key != previousKey) {
             if (key != bytes32(0)) {
-                if (_m3terIdPlusOne[key] != 0) revert KeyAlreadyRegistered();
+                if (_m3terIdPlusOne[key] != 0 && _m3terIdPlusOne[key] != id + 1) revert KeyAlreadyRegistered();
                 _m3terIdPlusOne[key] = id + 1;
             }
-            if (previousKey != bytes32(0)) delete _m3terIdPlusOne[previousKey];
+            // Never reassign a signing identity. The meter ID is outside the signed bytes.
             publicKey[id] = key;
+            // A first registration cannot invalidate a previously proven key.
+            if (previousKey != 0) {
+                if (block.number > type(uint32).max) revert InvalidUpdate();
+                uint256 pos = id / 4;
+                if (pos >= words.length) {
+                    assembly ("memory-safe") { sstore(words.slot, add(pos, 1)) }
+                }
+                words[pos] = (block.number << 224) | uint224(words[pos]);
+            }
         }
         emit KeyChanged(id, key);
     }
@@ -89,54 +146,38 @@ contract Rollup is IRollup {
         return words.length;
     }
 
-    /// @notice Look up the meter using a currently registered, nonzero public key.
+    /// @inheritdoc IRollup
     function m3terId(bytes32 key) external view returns (uint64) {
         uint64 encoded = _m3terIdPlusOne[key];
         if (encoded == 0) revert KeyNotFound();
         return encoded - 1;
     }
 
-    function account(uint64 id) external view returns (uint40) {
-        return uint40(_pair(id));
-    }
-
-    function nonce(uint64 id) external view returns (uint24) {
-        return uint24(_pair(id) >> 40);
-    }
-
-    function _pair(uint64 id) private view returns (uint256) {
+    function account(uint64 id) external view returns (uint64) {
         uint256 slot = id / 4;
-        return slot < words.length ? words[slot] >> (64 * (id % 4)) : 0;
+        if (slot >= words.length) return 0;
+        uint56 units = uint56(words[slot] >> (56 * (id % 4)));
+        return uint64(units) << 8;
     }
 
-    function _keysHash(uint256 slot, uint256 changed) private view returns (bytes32 hash) {
-        // Reuse temporary memory instead of allocating 128 bytes on every iteration.
-        // slot is decoded as uint32, so all four meter IDs fit safely in uint64.
-        assembly ("memory-safe") {
-            let first := mul(slot, 4)
-            let buffer := mload(0x40)
-            mstore(buffer, 0)
-            mstore(add(buffer, 32), 0)
-            mstore(add(buffer, 64), 0)
-            mstore(add(buffer, 96), 0)
-            mstore(32, publicKey.slot)
-            if and(changed, 0xffffffffffffffff) {
-                mstore(0, first)
-                mstore(buffer, sload(keccak256(0, 64)))
-            }
-            if and(shr(64, changed), 0xffffffffffffffff) {
-                mstore(0, add(first, 1))
-                mstore(add(buffer, 32), sload(keccak256(0, 64)))
-            }
-            if and(shr(128, changed), 0xffffffffffffffff) {
-                mstore(0, add(first, 2))
-                mstore(add(buffer, 64), sload(keccak256(0, 64)))
-            }
-            if shr(192, changed) {
-                mstore(0, add(first, 3))
-                mstore(add(buffer, 96), sload(keccak256(0, 64)))
-            }
-            hash := keccak256(buffer, 128)
+    /// @dev Recent hashes are available from the opcode. EIP-2935 covers older anchors.
+    function _blockHash(uint256 height) internal view returns (bytes32 hash) {
+        if (height >= block.number || block.number - height > 8191) return bytes32(0);
+        hash = blockhash(height);
+        if (hash == 0) {
+            (bool ok, bytes memory result) = HISTORY.staticcall(abi.encode(height));
+            if (ok && result.length == 32) hash = abi.decode(result, (bytes32));
         }
+    }
+
+    /// @dev Canonical compressed y and small-order exclusions for both A and R.
+    /// The sign bit is in the last byte. The verifier checks the curve equation and S.
+    function _validEncoding(bytes32 point) private pure returns (bool) {
+        bytes32 y = point & ~bytes32(uint256(0x80));
+        // y is little-endian. p-1 and larger have all remaining 247 bits set.
+        if (uint8(y[0]) >= 0xec && uint248(uint256(y)) == type(uint248).max - 0x80) return false;
+        return y != 0 && y != bytes32(bytes1(0x01))
+            && y != 0x26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05
+            && y != 0xc7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a;
     }
 }
