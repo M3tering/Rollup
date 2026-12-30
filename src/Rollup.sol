@@ -19,7 +19,7 @@ contract Rollup is IRollup {
     uint16 public constant ACCOUNT_UNIT_MWH = 256;
     address private constant HISTORY = 0x0000F90827F1C53a10cb7A02335B175320002935;
     uint256 public constant MAX_SLOT = type(uint32).max;
-    // ID + 1 distinguishes meter 0 from an unregistered key; zero keys are never indexed.
+    // Permanent per deployment, including retired keys. ID + 1 leaves zero for unknown keys.
     mapping(bytes32 => uint64) private _m3terIdPlusOne;
 
     /// @dev Records: uint32 slot (BE), uint224 claims (BE), strictly ascending.
@@ -146,10 +146,10 @@ contract Rollup is IRollup {
         return words.length;
     }
 
-    /// @notice Look up the meter using a currently registered, nonzero public key.
+    /// @inheritdoc IRollup
     function m3terId(bytes32 key) external view returns (uint64) {
         uint64 encoded = _m3terIdPlusOne[key];
-        if (encoded == 0 || publicKey[encoded - 1] != key) revert KeyNotFound();
+        if (encoded == 0) revert KeyNotFound();
         return encoded - 1;
     }
 

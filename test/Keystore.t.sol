@@ -24,6 +24,8 @@ contract KeystoreTest is Test {
         r.setPublicKey(0, key); // Idempotent registration keeps both directions.
         assertEq(r.publicKey(0), key);
         assertEq(r.m3terId(key), 0);
+        r.setPublicKey(0, bytes32(0));
+        assertEq(r.m3terId(key), 0);
         vm.expectRevert(IRollup.KeyNotFound.selector);
         r.m3terId(bytes32(0));
     }
@@ -46,16 +48,16 @@ contract KeystoreTest is Test {
         bytes32 second = bytes32(uint256(2));
         r.setPublicKey(7, first);
         r.setPublicKey(7, second);
-        vm.expectRevert(IRollup.KeyNotFound.selector);
-        r.m3terId(first);
+        assertEq(r.publicKey(7), second);
+        assertEq(r.m3terId(first), 7);
         assertEq(r.m3terId(second), 7);
         vm.expectRevert(IRollup.KeyAlreadyRegistered.selector);
         r.setPublicKey(0, first);
         r.setPublicKey(7, bytes32(0));
         r.setPublicKey(7, bytes32(0));
         assertEq(r.publicKey(7), bytes32(0));
-        vm.expectRevert(IRollup.KeyNotFound.selector);
-        r.m3terId(second);
+        assertEq(r.m3terId(first), 7);
+        assertEq(r.m3terId(second), 7);
         vm.expectRevert(IRollup.KeyNotFound.selector);
         r.m3terId(bytes32(0));
         vm.expectRevert(IRollup.KeyAlreadyRegistered.selector);
@@ -74,8 +76,8 @@ contract KeystoreTest is Test {
         assertEq(r.m3terId(key), 7);
         vm.prank(address(99));
         r.setPublicKey(7, bytes32(0));
-        vm.expectRevert(IRollup.KeyNotFound.selector);
-        r.m3terId(key);
+        assertEq(r.publicKey(7), bytes32(0));
+        assertEq(r.m3terId(key), 7);
     }
 
     function testMaximumMeterId() public {
@@ -96,15 +98,13 @@ contract KeystoreTest is Test {
         assertEq(r.m3terId(key), id);
         r.setPublicKey(id, bytes32(0));
         assertEq(r.publicKey(id), bytes32(0));
-        vm.expectRevert(IRollup.KeyNotFound.selector);
-        r.m3terId(key);
+        assertEq(r.m3terId(key), id);
     }
 }
 
 contract KeystoreHandler is Test {
     Rollup public r;
     bytes32[8] public keys;
-    uint64[9] public ownersPlusOne;
     uint64[9] public bindings;
     uint256[2] public checkpoints;
 
@@ -123,10 +123,8 @@ contract KeystoreHandler is Test {
         }
         r.setPublicKey(id, key);
         if (keys[id] != 0 && key != keys[id]) checkpoints[id / 4] = block.number;
-        if (keys[id] != bytes32(0)) ownersPlusOne[uint256(keys[id])] = 0;
         keys[id] = key;
         if (keyNumber != 0) {
-            ownersPlusOne[keyNumber] = id + 1;
             bindings[keyNumber] = id + 1;
         }
     }
@@ -154,12 +152,12 @@ contract KeystoreInvariantTest is StdInvariant, Test {
             if (key != bytes32(0)) assertEq(r.m3terId(key), id);
         }
         for (uint256 keyNumber; keyNumber < 9; ++keyNumber) {
-            uint64 ownerPlusOne = h.ownersPlusOne(keyNumber);
-            if (ownerPlusOne == 0) {
+            uint64 binding = h.bindings(keyNumber);
+            if (binding == 0) {
                 vm.expectRevert(IRollup.KeyNotFound.selector);
                 r.m3terId(bytes32(keyNumber));
             } else {
-                assertEq(r.m3terId(bytes32(keyNumber)), ownerPlusOne - 1);
+                assertEq(r.m3terId(bytes32(keyNumber)), binding - 1);
             }
         }
         uint256 length = h.checkpoints(1) > 0 ? 2 : h.checkpoints(0) > 0 ? 1 : 0;

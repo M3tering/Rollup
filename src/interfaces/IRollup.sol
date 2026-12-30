@@ -31,7 +31,11 @@ interface IRollup {
     /// @notice Raw word with four uint56 counts (256 mWh each) below a uint32 key checkpoint.
     function words(uint256 slot) external view returns (uint256);
     function wordCount() external view returns (uint256);
+    /// @notice Active signing key for this ID, or zero when no key is active.
     function publicKey(uint64 id) external view returns (bytes32);
+    /// @notice Original ID for this key on this deployment, including after rotation or revocation.
+    /// @dev Reverts with KeyNotFound for zero or unknown keys. To check current signing authority,
+    /// compare publicKey(id) with the nonzero key. A historical association alone grants no authority.
     function m3terId(bytes32 key) external view returns (uint64);
     /// @notice Settled lifetime account in mWh, rounded down to a multiple of 256 mWh.
     function account(uint64 id) external view returns (uint64);

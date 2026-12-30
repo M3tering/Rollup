@@ -56,6 +56,18 @@ contract DirectTest is Test {
         assertEq(target.account(7), 0xfedcba9876543200);
     }
 
+    function testHistoricalLookupDoesNotAuthorizeRetiredSigner() public {
+        target.setPublicKey(7, keccak256("replacement"));
+        assertEq(target.m3terId(key), 7);
+        vm.expectRevert(IRollup.InvalidSignature.selector);
+        target.submitReading(7, message, r, s);
+        target.setPublicKey(7, bytes32(0));
+        assertEq(target.m3terId(key), 7);
+        vm.expectRevert(IRollup.KeyNotFound.selector);
+        target.submitReading(7, message, r, s);
+        assertEq(target.account(7), 0);
+    }
+
     function testRejectUnauthenticatedData() public {
         vm.expectRevert(IRollup.InvalidEncoding.selector);
         target.submitReading(7, hex"01fedcba9876543210", r, s);
